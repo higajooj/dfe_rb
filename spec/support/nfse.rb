@@ -83,7 +83,7 @@ module NfseHelpers
 
   def issued_answer(signed_xml, key: nfse_key)
     [201, {"tipoAmbiente" => 2, "versaoAplicativo" => "SefinNacional_1.6.0", "dataHoraProcessamento" => "2026-11-18T10:00:01-04:00",
-           "idDps" => DfeRb::Nfse::Document.new(signed_xml).id, "chaveAcesso" => key, "nfseXmlGZipB64" => gzip64(nfse_xml(signed_xml, key: key)),
+           "idDps" => "NFS#{key}", "chaveAcesso" => key, "nfseXmlGZipB64" => gzip64(nfse_xml(signed_xml, key: key)),
            "alertas" => [{"codigo" => "A0001", "descricao" => "Alerta de teste"}]}]
   end
 

@@ -316,5 +316,18 @@ RSpec.describe DfeRb::Nfse::Client do
       expect(rates.rates.first).to have_attributes(taxed?: true, starts_on: Date.new(2025, 12, 19), ends_on: nil)
       expect { client.rates(service: "0101") }.to raise_error(ArgumentError, /6-digit/)
     end
+
+    it "tells a municipality without an agreement from the API off the air" do
+      transport.answer(:agreement, [404, {"mensagem" => "Convênio não encontrado"}], DfeRb::TransportError.new("HTTP 404 from adn", maybe_processed: false, http_status: 404),
+        DfeRb::TransportError.new("Net::OpenTimeout", maybe_processed: false))
+      transport.answer(:rates, [200, nil])
+
+      expect(client.agreement).to have_attributes(found?: false, message: "Convênio não encontrado")
+      expect { client.agreement }.to raise_error(DfeRb::TransportError, %r{HTTP 404.*#{adn}/parametrizacao/5002704/convenio.*off the air}) { |error|
+        expect(error).to have_attributes(http_status: 404, maybe_processed?: false)
+      }
+      expect { client.agreement }.to raise_error(DfeRb::TransportError, "Net::OpenTimeout")
+      expect { client.rates(service: "010101") }.to raise_error(DfeRb::TransportError, /HTTP 200 without an answer/)
+    end
   end
 end

@@ -216,10 +216,12 @@ module DfeRb
 
       # A municipality's agreement with the Sistema Nacional (parametrização, convênio):
       # whether its taxpayers issue through the Sefin Nacional. `city` is an IBGE code or a
-      # [name, state] pair.
+      # [name, state] pair. Raises TransportError when the Parametrização itself is off the
+      # air, as produção restrita's was on 28/11/2026 (HTTP 404): that says nothing about the
+      # municipality, which `found?` answers for.
       def agreement(city = self.city)
         code = city_code(city)
-        json = raise_if_server_failed(request(:get, :agreement, city: code)).json
+        json = parameters(:agreement, city: code)
         parameters = json["parametrosConvenio"] || {}
         Agreement.new(
           city: code, found: !json["parametrosConvenio"].nil?, national_data: parameters["aderenteAmbienteNacional"],
@@ -236,7 +238,7 @@ module DfeRb
         raise ArgumentError, "service is the 6-digit national code (cTribNac), got #{service.inspect}" unless national.match?(/\A\d{6}\z/)
 
         formatted = "#{national.scan(/../).join(".")}.#{municipal_code}"
-        json = raise_if_server_failed(request(:get, :rates, city: code, code: formatted, date: on.strftime("%Y-%m-%d"))).json
+        json = parameters(:rates, city: code, code: formatted, date: on.strftime("%Y-%m-%d"))
         listed = (json["aliquotas"] || {}).values.flatten.map do |entry|
           Rate.new(incidence: entry["Incidencia"], rate: entry["Aliq"] && BigDecimal(entry["Aliq"].to_s),
             starts_on: entry["DtIni"] && Date.parse(entry["DtIni"]), ends_on: entry["DtFim"] && Date.parse(entry["DtFim"]))
@@ -258,6 +260,22 @@ module DfeRb
         transport.request(method, address, body)
       end
 
+      def parameters(service, **params)
+        reply = begin
+          raise_if_server_failed(request(:get, service, **params))
+        rescue TransportError => e
+          raise unless e.http_status == 404
+
+          raise parameters_unavailable(404, service, **params)
+        end
+        reply.json or raise parameters_unavailable(reply.status, service, **params)
+      end
+
+      def parameters_unavailable(status, service, **params)
+        TransportError.new("HTTP #{status} without an answer of the Parametrização at #{url(service, **params)}: " \
+          "the API is off the air there, which says nothing about the municipality", maybe_processed: false, http_status: status)
+      end
+
       # Asks about a DPS by its Id, "DPS" included, as in the document; where the Sefin refuses
       # that as malformed (HTTP 400, E2400: produção restrita since 11/2026), by its 42 digits.
       def request_dps(method, id)
@@ -277,7 +295,7 @@ module DfeRb
         json = reply.json || {}
         xml = Requests.unpack(require_field(reply, "nfseXmlGZipB64")) if reply.success?
         IssueResult.new(
-          id: json["idDps"] || json["idDPS"] || signed.id, key: json["chaveAcesso"], http_status: reply.status,
+          id: signed.id, key: json["chaveAcesso"], http_status: reply.status,
           processed_at: json["dataHoraProcessamento"], alerts: Message.list(json, "alertas"), errors: Message.list(json, "erros", "erro"),
           signed_xml: signed.xml, nfse_xml: xml, recovered: recovered
         )
