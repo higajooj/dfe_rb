@@ -182,6 +182,7 @@ RSpec.describe DfeRb::Nfse::Validator do
 
     expect(adjust.call("-10.00", :export)).not_to include(a_string_matching(/E0500|E0501|negative/))
     expect(adjust.call("10.00", :taxable)).to include(a_string_matching(/E0500/))
+    expect(adjust.call("-1000.001", :export)).not_to include(a_string_matching(/E0501/))
     expect(adjust.call("-1000.01", :export)).to include(a_string_matching(/E0501/))
   end
 
@@ -194,6 +195,12 @@ RSpec.describe DfeRb::Nfse::Validator do
     expect(event.call("120101", "5208707")).to include(a_string_matching(/E0393/))
     expect(event.call("171001", NfseHelpers::CAMPO_GRANDE)).to include(a_string_matching(/E0394/))
     expect(event.call("171001", "5002799")).to include(a_string_matching(/E0395/))
+    %i[nt009 v1_01].each do |layout|
+      kept = ->(code) { issues(layout: layout) { |d| d.service national_code: code, event: {name: "FEIRA"} } }
+
+      expect(kept.call("010101")).to include(a_string_matching(/E0392/))
+      expect(kept.call("990101")).not_to include(a_string_matching(/E0392/))
+    end
   end
 
   it "keeps the amount received and the issuing intermediary's name out of NT 009" do
@@ -215,7 +222,13 @@ RSpec.describe DfeRb::Nfse::Validator do
     expect(issues { |d|
       d.issuer_type :taker
       unnamed.call(d)
-    }).not_to include(a_string_matching(/E0233/))
+    }).not_to include(a_string_matching(/E0233|E0225/))
+    expect(issues { |d| d.issuer_type :taker }).to include(a_string_matching(/E0225/))
+    expect(issues(layout: :v1_01) { |d| d.issuer_type :taker }).not_to include(a_string_matching(/E0225/))
+  end
+
+  it "lets a rental through to the Sefin, E0309 being of what municipalities share" do
+    expect(issues { |d| d.service national_code: "990401" }).not_to include(a_string_matching(/E0309/))
   end
 
   it "limits the operation of a service in maritime waters (E0915)" do

@@ -279,8 +279,12 @@ module DfeRb
       # Asks about a DPS by its Id, "DPS" included, as in the document; where the Sefin refuses
       # that as malformed (HTTP 400, E2400: produção restrita since 11/2026), by its 42 digits.
       def request_dps(method, id)
-        reply = request(method, :dps, id: id)
-        (reply.status == 400) ? request(method, :dps, id: id.delete_prefix("DPS")) : reply
+        reply = begin
+          request(method, :dps, id: id)
+        rescue TransportError => e
+          raise unless e.http_status == 400
+        end
+        (reply.nil? || reply.status == 400) ? request(method, :dps, id: id.delete_prefix("DPS")) : reply
       end
 
       def raise_if_server_failed(reply)

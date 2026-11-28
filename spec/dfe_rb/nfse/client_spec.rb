@@ -181,6 +181,8 @@ RSpec.describe DfeRb::Nfse::Client do
       expect(client.issued?(signed)).to be(false)
       expect(transport.calls_to(:dps).map(&:url)).to eq(["#{sefin}/dps/#{signed.id}", "#{sefin}/dps/#{signed.id.delete_prefix("DPS")}"] * 2)
 
+      bodyless = NfseHelpers::FakeRest.new.answer(:dps, DfeRb::TransportError.new("HTTP 400", maybe_processed: false, http_status: 400), [200, {"chaveAcesso" => nfse_key}])
+      expect(nfse_client(bodyless).find(signed)).to be_found
       refusing = NfseHelpers::FakeRest.new.answer(:dps, malformed)
       expect(nfse_client(refusing).find(signed)).to have_attributes(found?: false, message: /mal formado/)
       expect { nfse_client(refusing).issued?(signed) }.to raise_error(DfeRb::TransportError, /HTTP 400/)

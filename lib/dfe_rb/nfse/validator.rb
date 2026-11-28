@@ -19,6 +19,7 @@ module DfeRb
       SERIES = Layout::SERIES
       CONSTRUCTION = %w[070201 070202 070401 070501 070502 070601 070602 070701 070801 071701 071901 141403 141404].freeze
       CONSTRUCTION_OPTIONAL = "990101"
+      EVENT_OPTIONAL = "990101"
       CIVIL_CONSTRUCTION = %w[070201 070202 070401 070501 070502 070601 070602 070701 070801 071701 071901].freeze
       REAL_ESTATE_OPERATIONS = {v1_01: %w[020101 020201 020301], nt009: %w[020101 020201 020202 020301 020401]}.freeze
       MARITIME_OPERATIONS = %w[100101 100102 100201 100301 100302 100401 100501 100502 100601].freeze
@@ -187,6 +188,9 @@ module DfeRb
         if taker["CNPJ"] && taker["CNPJ"] == provider["CNPJ"]
           add("toma/CNPJ: the taker is the provider (E0202)")
         end
+        if @layout.nt009? && issuer_type == TAKER && taker["xNome"]
+          add("toma/xNome: leave the name of the taker issuing the DPS out (E0225)")
+        end
         named = if @layout.nt009?
           issuer_type != TAKER && (taker["CNPJ"] || taker["CPF"] || taker["NIF"])
         else
@@ -236,9 +240,6 @@ module DfeRb
         place = inf.dig("serv", "locPrest", "cLocPrestacao")
         city(place, "serv/locPrest/cLocPrestacao", "E0302") unless place.nil? || place.to_s == "0000000"
         add("serv/cServ/cTribMun: 000 is refused (E0315)") if inf.dig("serv", "cServ", "cTribMun").to_s == "000"
-        if @layout.nt009? && (national_code.start_with?("9903") || national_code == "990401")
-          add("serv/cServ/cTribNac: #{national_code} is refused (E0309)")
-        end
         if inf["IBSCBS"] && blank?(inf.dig("serv", "cServ", "cNBS"))
           add("serv/cServ/cNBS: a DPS with the IBS/CBS group names the service's NBS item (E0322)")
         end
@@ -262,8 +263,12 @@ module DfeRb
         return if national_code.empty?
 
         group = inf.dig("serv", "atvEvento")
-        if !group && national_code.start_with?("12", *(@layout.nt009? ? ["1710"] : []))
-          add("serv/atvEvento: a service of item 12#{" or 17.10" if @layout.nt009?} carries the atvEvento group (E0390)")
+        services = @layout.nt009? ? "item 12 or 17.10" : "item 12"
+        carries = national_code.start_with?("12") || (@layout.nt009? && national_code.start_with?("1710"))
+        if carries && !group
+          add("serv/atvEvento: a service of #{services} carries the atvEvento group (E0390)")
+        elsif group && !carries && national_code != EVENT_OPTIONAL
+          add("serv/atvEvento: only the services of #{services} and 99.01.01 take the atvEvento group, not #{national_code} (E0392)")
         end
         event_city(group["cMun"]) if group && group["cMun"]
       end
@@ -315,7 +320,7 @@ module DfeRb
 
       def foreign_trade_adjustment(amount)
         path = "valores/vAjusteBC/vAjusteBCIBSCBSComExt"
-        value = decimal(values_group.dig("vAjusteBC", "vAjusteBCIBSCBSComExt")) or return
+        value = decimal(values_group.dig("vAjusteBC", "vAjusteBCIBSCBSComExt"))&.round(2) or return
         allowed = (issuer_type == PROVIDER) ? "3" : "1"
         add("#{path}: only an export (tribISSQN 3) or an import (the taker or the intermediary issuing, tribISSQN 1) gives it (E0500)") unless issqn == allowed
         add("#{path}: #{value.to_s("F")} takes off more than vServ (E0501)") if amount && value.negative? && value.abs > amount

@@ -43,6 +43,22 @@ RSpec.describe DfeRb::Nfse::Declaration do
     end
   end
 
+  it "joins a recipient given in both places, and leaves no empty IBS/CBS group behind" do
+    both = service_declaration(clock: clock) { |d|
+      d.ibs_cbs recipient: {cnpj: "11222333000181", name: "DO GRUPO"}
+      d.recipient name: "DA DPS", address: taker_address
+    }
+    alone = service_declaration(clock: clock) { |d|
+      d.__data.delete("IBSCBS")
+      d.ibs_cbs recipient: {cnpj: "11222333000181", name: "SA", address: taker_address}
+    }
+
+    expect(both.issues + alone.issues).to eq([])
+    expect(both.resolved["dest"]).to include("CNPJ" => "11222333000181", "xNome" => "DA DPS", "end" => a_kind_of(Hash))
+    expect(alone.resolved).not_to have_key("IBSCBS")
+    expect(alone.resolved).to include("indDest" => 1)
+  end
+
   it "says who the recipient is under NT 009 even without the IBS/CBS group" do
     document = Nokogiri::XML(service_declaration(clock: clock) { |d| d.__data.delete("IBSCBS") }.to_xml).tap(&:remove_namespaces!)
 

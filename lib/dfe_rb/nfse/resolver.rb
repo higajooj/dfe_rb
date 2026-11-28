@@ -89,10 +89,18 @@ module DfeRb
         group = inf["IBSCBS"]
         return unless @layout.recipient_in_dps? && group.is_a?(Hash)
 
-        %w[indDest dest].each do |tag|
-          value = group.delete(tag)
-          inf[tag] = value unless value.nil? || inf.key?(tag)
-        end
+        moved = group.slice("indDest", "dest").compact
+        group.delete("indDest")
+        group.delete("dest")
+        inf.delete("IBSCBS") if group.empty? && !moved.empty?
+        inf.merge!(moved) { |_tag, given, nested| merge(given, nested) }
+      end
+
+      # What the DPS gives wins, field by field, over what its IBS/CBS group gives.
+      def merge(given, nested)
+        return given unless given.is_a?(Hash) && nested.is_a?(Hash)
+
+        nested.merge(given) { |_tag, inner, outer| merge(outer, inner) }
       end
 
       def recipient_indicator(inf)
