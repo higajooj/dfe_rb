@@ -18,7 +18,7 @@ module DfeRb
       end
 
       METHODS = {get: Net::HTTP::Get, post: Net::HTTP::Post, head: Net::HTTP::Head}.freeze
-      FILTERED_PAYLOADS = /("(?:dpsXmlGZipB64|nfseXmlGZipB64|pedidoRegistroEventoXmlGZipB64|eventoXmlGZipB64|ArquivoXml|xmlGZipB64)"\s*:\s*")[^"]*(")/
+      FILTERED_PAYLOADS = /("(?:dpsXmlGZipB64|nfseXmlGZipB64|pedidoRegistroEventoXmlGZipB64|eventoXmlGZipB64|[Aa]rquivoXml|xmlGZipB64)"\s*:\s*")[^"]*(")/
 
       attr_reader :certificate, :timeouts
 

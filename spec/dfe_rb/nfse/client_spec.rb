@@ -234,6 +234,24 @@ RSpec.describe DfeRb::Nfse::Client do
       expect(client.events(nfse_key).documents.first).to have_attributes(event?: true, event_type: "CANCELAMENTO", xml: "<evento/>",
         filename: "#{nfse_key}_cancelamento_7-evento.xml")
     end
+
+    it "reads an event from the list the Sefin answers, its GZip in Base64 twice or once" do
+      entry = {"chaveAcesso" => nfse_key, "tipoEvento" => 101101, "numeroPedidoRegistroEvento" => 1,
+               "dataHoraRecebimento" => "2026-11-28T17:40:31.417", "arquivoXml" => Base64.strict_encode64(gzip64("<evento/>"))}
+      other = entry.merge("numeroPedidoRegistroEvento" => 2, "arquivoXml" => gzip64("<evento>2</evento>"))
+      transport.answer(:event_query, [200, {"tipoAmbiente" => 2, "eventos" => [other, entry]}])
+
+      expect(client.event(nfse_key, type: "101101")).to have_attributes(registered?: true, event_xml: "<evento/>", type: "101101",
+        filename: "#{nfse_key}_101101-evento.xml")
+      expect(client.event(nfse_key, type: 101101, sequence: 2).event_xml).to eq("<evento>2</evento>")
+      expect { client.event(nfse_key, type: 203202) }.to raise_error(DfeRb::TransportError, /without the event 203202 \(1\) of #{nfse_key}/)
+    end
+
+    it "says when the note has no such event" do
+      transport.answer(:event_query, [404, {"tipoAmbiente" => 2, "versaoAplicativo" => "SefinNacional_1.6.0"}])
+
+      expect(client.event(nfse_key, type: 101101)).to have_attributes(registered?: false, http_status: 404, errors: [])
+    end
   end
 
   describe "#distribute" do

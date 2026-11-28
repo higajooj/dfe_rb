@@ -185,7 +185,9 @@ module DfeRb
       def event(key, type:, sequence: 1)
         key = access_key(key)
         reply = raise_if_server_failed(request(:get, :event_query, key: key, type: type, sequence: sequence))
-        event_result(key, type.to_s, reply, nil)
+        payload = event_payload(reply, key: key, type: type, sequence: sequence) if reply.success?
+        EventResult.new(key: key, type: type.to_s, http_status: reply.status, errors: Message.list(reply.json, "erros", "erro"),
+          request_xml: nil, event_xml: payload && Requests.unpack(payload))
       end
 
       # Every event of a note the ADN holds (GET /contribuintes/NFSe/{key}/Eventos): a
@@ -337,6 +339,22 @@ module DfeRb
 
         reply = raise_if_server_failed(request(:post, :event, key: key, body: {"pedidoRegistroEventoXmlGZipB64" => Requests.pack(signed)}))
         event_result(key, type, reply, signed)
+      end
+
+      # The Sefin answers the query with a list ("eventos", each event's XML in "arquivoXml"),
+      # where its OpenAPI gives the answer of the registration ("eventoXmlGZipB64").
+      def event_payload(reply, key:, type:, sequence:)
+        listed = reply.json&.[]("eventos")
+        return require_field(reply, "eventoXmlGZipB64") unless listed.is_a?(Array)
+
+        entry = listed.find do |event|
+          event.is_a?(Hash) && event.values_at("chaveAcesso", "tipoEvento", "numeroPedidoRegistroEvento").map(&:to_s) == [key, type.to_s, sequence.to_s]
+        end
+        payload = entry && entry["arquivoXml"]
+        return payload if payload.is_a?(String) && !payload.empty?
+
+        raise TransportError.new("HTTP #{reply.status} without the event #{type} (#{sequence}) of #{key} in the answer",
+          maybe_processed: false, http_status: reply.status)
       end
 
       def event_result(key, type, reply, signed)
