@@ -75,14 +75,34 @@ module DfeRb
       def initialize(xml)
         @xml = xml
         @document = Nokogiri::XML(xml) { |config| config.strict.nonet }
-        @plain = Nokogiri::XML(xml).tap(&:remove_namespaces!)
-        raise ValidationError, ["expected an <NFSe>, got <#{@document.root&.name}>"] unless @document.root&.name == "NFSe"
+        ns = Signature::NAMESPACES
+        @payload = @document.at_xpath("/nfse:NFSe/nfse:infNFSe", ns)
+        nodes = @document.xpath("//*[local-name()='infNFSe']")
+        unless @payload && nodes.one? && @document.internal_subset.nil?
+          raise ValidationError, ["expected one infNFSe inside an NFSe in the national namespace"]
+        end
+        unless @payload.xpath(".//*").all? { |node| node.namespace&.href == Nfse::NAMESPACE || node.namespace&.href == DfeRb::Signature::DS }
+          raise ValidationError, ["unexpected namespace inside infNFSe"]
+        end
+        if @payload.xpath("nfse:DPS", ns).size > 1 || @payload.xpath("nfse:DPS/nfse:infDPS", ns).size > 1
+          raise ValidationError, ["expected at most one DPS and one infDPS"]
+        end
+        ids = @document.xpath("//*[@Id]").map { |node| node["Id"] }
+        raise ValidationError, ["duplicate XML Id"] unless ids.uniq == ids
       rescue Nokogiri::XML::SyntaxError => e
         raise ValidationError, ["the NFS-e is not well-formed XML: #{e.message}"]
       end
 
       # The 50-character access key (the Id of infNFSe less "NFS").
       def key = text("NFSe/infNFSe/@Id")&.delete_prefix("NFS")
+
+      def payload_digest = DfeRb::Signature.digest_of(@payload, :sha256)
+
+      def replacement_key = text("#{DPS}/subst/chSubstda")
+
+      def replacement_reason_code = text("#{DPS}/subst/cMotivo")
+
+      def replacement_reason = text("#{DPS}/subst/xMotivo")
 
       def number = text("NFSe/infNFSe/nNFSe")
 
@@ -127,13 +147,26 @@ module DfeRb
       def signature_problem
         return "the note has no access key" unless key
 
-        result = DfeRb::Signature.verify(xml, digests: %i[sha256 sha1], of: "NFS#{key}")
+        signatures = @document.xpath("/nfse:NFSe/ds:Signature", Signature::NAMESPACES)
+        return "no signature references NFS#{key}" if signatures.empty?
+        return "expected one outer NFS-e signature" unless signatures.one?
+
+        result = DfeRb::Signature.verify(xml, digests: %i[sha256 sha1], target: @payload, signature: signatures.first)
         (result == true) ? nil : result
       rescue ArgumentError, NoMethodError, OpenSSL::OpenSSLError => e
         e.message
       end
 
       def signed? = signature_problem.nil?
+
+      # Checks the certificate of the outer <NFSe> signature against ICP-Brasil at `at`
+      # (dhProc, else dhEmi). Official national documentation names SERPRO (or the issuing
+      # municipality) without pinning a fixed CNPJ or Subject DN, so pass `tax_id: nil`
+      # unless you pin an expected authority and confirm uploaded notes with Nfse::Client#consult.
+      def signer(at: nil, tax_id: nil, **options)
+        checked_at = at || (processed_at && Time.iso8601(processed_at)) || issued_at || Time.now
+        DfeRb::Signature.signer(xml, at: checked_at, tax_id: tax_id, of: (key ? "NFS#{key}" : nil), **options)
+      end
 
       # The provider, as the Sefin wrote it from the registers (emit).
       def provider
@@ -200,7 +233,7 @@ module DfeRb
       private
 
       def party(path, city: "end/endNac/cMun")
-        return unless @plain.at_xpath("/#{path}")
+        return unless note_node(path)
 
         Party.new(tax_id: text("#{path}/CNPJ") || text("#{path}/CPF"), nif: text("#{path}/NIF"), name: text("#{path}/xNome"),
           municipal_registration: text("#{path}/IM"), city_code: text("#{path}/#{city}"), email: text("#{path}/email"))
@@ -215,9 +248,16 @@ module DfeRb
 
       def date(value) = value && Date.iso8601(value)
 
+      def note_node(path)
+        relative = path.delete_prefix("NFSe/infNFSe").delete_prefix("/")
+        return @payload if relative.empty?
+
+        @payload.at_xpath(relative.split("/").map { |name| "nfse:#{name}" }.join("/"), Signature::NAMESPACES)
+      end
+
       def text(path)
         attribute = path.split("/@", 2)
-        node = @plain.at_xpath("/#{attribute.first}") or return
+        node = note_node(attribute.first) or return
         (attribute.size == 2) ? node[attribute.last] : node.text.strip
       end
     end

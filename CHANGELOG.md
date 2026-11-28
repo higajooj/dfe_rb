@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.25.0
+
+- **Offline ICP-Brasil signer verification** (`DfeRb::Signer.verify`, `DfeRb::Signature.signer`, `DfeRb::Signature.certificate`, `DfeRb::Nfe::Signature.signer`, `DfeRb::Nfse::Signature.signer` and `DfeRb::Nfse::Note#signer`): checks that a document's embedded X.509 certificate chains to an ICP-Brasil root CA through the bundled intermediate ACs at the signing time (`at:`), honors `basicConstraints` and `keyUsage`, and (when `tax_id:` is given) matches the emitter's CNPJ root or CPF from `subjectAltName` otherName `2.16.76.1.3.3` / `2.16.76.1.3.1` (falling back to the CN). Returns a structured `DfeRb::Signer::Result` distinguishing `:trusted`, `:untrusted` (self-signed, outside ICP-Brasil, CA/keyUsage violation or forged issuer), `:unknown_issuer` (unbundled ICP-Brasil intermediate), `:not_valid_at_time` and `:tax_id_mismatch`. Strictly offline (no AIA fetching, no CRL/OCSP revocation checks).
+- Bundles ICP-Brasil signer roots (`DfeRb::SIGNER_ROOTS_BUNDLE`, covering AC Raiz unnumbered, v1, v2, v5, v6, v10, v11, v12 and v13 — separate from the TLS store `DfeRb::CA_BUNDLE`) and 323 verified intermediate ACs (`DfeRb::SIGNER_INTERMEDIATES_BUNDLE`) built reproducibly by `script/update_icp_brasil` (`rake certs:update` / `rake certs:check`) from ITI's `ACcompactadox.zip`, recorded in `lib/dfe_rb/data/manifest.yml`.
+- `DfeRb::Certificate.cnpj_of` and `DfeRb::Certificate.cpf_of` (with CN `:CPF` fallback and ASN.1 decoding guards).
+- XML signature verification requires a unique local reference and can check a caller's designated payload and signature. NFS-e business fields, substitution details, and the canonical digest all come from the single national `infNFSe`.
+
 ## 0.24.0
 
 - **CT-e 4.00** (modelo 57), all six modals, through `DfeRb::Cte::Client.new(certificate:, uf:)` (MOC 4.00 and its Anexo I). `build_waybill` builds it (English names over the official XSD, every field also by tag), `issues` lists what is wrong locally, `sign` signs it and `authorize` sends it synchronously (`CTeRecepcaoSincV4`, GZip in Base64, one waybill per request) to MG, MS, MT, PR or SP, to the SVSP for AP, PE and RR, and to the SVRS for the others. `AuthorizationResult#authorized?` takes 100 and 150 with a complete, verified `protCTe`; `authorize!` raises `Cte::Rejected` or `ConsumptionBlocked`. A lost or incomplete answer, or a 204, is resolved by consulting the key and checking the protocol and the digest (`recovered?`, `Cte::Conflict`); a 539 for another key raises `Conflict` with `existing_key` when SEFAZ's text names it.

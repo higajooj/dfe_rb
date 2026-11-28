@@ -53,21 +53,29 @@ module DfeRb
     # documents), and `id`, when given, the Id the signature must reference. A document
     # signed twice (an NFS-e: its DPS, then the Sefin) has the first checked, or the one
     # referencing `of`. Returns true, or the reason it fails.
-    def verify(xml, digests: %i[sha1], id: nil, of: nil)
+    def verify(xml, digests: %i[sha1], id: nil, of: nil, target: nil, signature: nil)
       namespaces = {"ds" => DS}
-      document = Nokogiri::XML(xml)
-      signature = if of
-        document.xpath("//ds:Signature", namespaces).find { |node| node.at_xpath("ds:SignedInfo/ds:Reference/@URI", namespaces)&.value == "##{of}" } or
-          return "no signature references #{of}"
-      else
-        document.at_xpath("//ds:Signature", namespaces) or return "no signature"
-      end
-      reference = signature.at_xpath("ds:SignedInfo/ds:Reference", namespaces)
-      referenced = reference["URI"].to_s.delete_prefix("#")
+      document = target&.document || Nokogiri::XML(xml) { |config| config.strict.nonet }
+      signature ||= signature_node(document, of)
+      return (of ? "no unique signature references #{of}" : "no signature") unless signature
+      return "signature belongs to another document" unless signature.document == document
+
+      references = signature.xpath("ds:SignedInfo/ds:Reference", namespaces)
+      return "expected one signature reference" unless references.size == 1
+
+      reference = references.first
+      uri = reference["URI"].to_s
+      return "expected a local signature reference" unless uri.start_with?("#") && uri.length > 1
+
+      referenced = uri.delete_prefix("#")
       return "the signature references #{referenced}, not #{id}" if id && referenced != id
+      return "the signature references #{referenced}, not #{of}" if of && referenced != of
 
-      target = document.at_xpath("//*[@Id='#{referenced}']") or return "referenced element #{referenced} not found"
+      targets = document.xpath("//*[@Id]").select { |node| node["Id"] == referenced }
+      return "referenced element #{referenced} not found uniquely" unless targets.one?
+      return "the signature references a different element" if target && targets.first != target
 
+      target = targets.first
       digest = by_digest_method(signature.at_xpath("ds:SignedInfo/ds:Reference/ds:DigestMethod/@Algorithm", namespaces)&.value)
       return "unknown digest method" unless digest
       return "#{digest.to_s.upcase} is not a digest this document takes (#{digests.join(", ")})" unless digests.include?(digest)
@@ -84,6 +92,34 @@ module DfeRb
 
     def digest_value(xml)
       Nokogiri::XML(xml).at_xpath("//ds:Signature/ds:SignedInfo/ds:Reference/ds:DigestValue", "ds" => DS)&.text&.strip
+    end
+
+    # The X.509 certificate embedded in the XML's <Signature> (first, or the one referencing `of`).
+    def certificate(xml, of: nil)
+      namespaces = {"ds" => DS}
+      document = Nokogiri::XML(xml)
+      signature = signature_node(document, of)
+      encoded = signature&.at_xpath("ds:KeyInfo/ds:X509Data/ds:X509Certificate", namespaces)&.text
+      OpenSSL::X509::Certificate.new(Base64.decode64(encoded)) if encoded
+    rescue Nokogiri::XML::SyntaxError, OpenSSL::X509::CertificateError, ArgumentError
+      nil
+    end
+
+    # Checks the certificate embedded in the XML's <Signature> against ICP-Brasil at `at`
+    # (and optionally against the expected CNPJ/CPF `tax_id`). Does not verify the XML digest
+    # or signature value itself: call `verify` for that.
+    def signer(xml, at: Time.now, tax_id: nil, of: nil, **options)
+      DfeRb::Signer.verify(certificate(xml, of: of), at: at, tax_id: tax_id, **options)
+    end
+
+    def signature_node(document, reference_id)
+      namespaces = {"ds" => DS}
+      return document.at_xpath("//ds:Signature", namespaces) unless reference_id
+
+      signatures = document.xpath("//ds:Signature", namespaces).select do |node|
+        node.at_xpath("ds:SignedInfo/ds:Reference/@URI", namespaces)&.value == "##{reference_id}"
+      end
+      signatures.first if signatures.one?
     end
 
     def digest_of(node, digest = :sha1)

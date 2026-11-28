@@ -11,6 +11,8 @@ module DfeRb
   LOG_FILTERS = %w[docZip X509Certificate SignatureValue DigestValue].freeze
 
   CA_BUNDLE = File.expand_path("dfe_rb/certs/icp-brasil.pem", __dir__)
+  SIGNER_ROOTS_BUNDLE = File.expand_path("dfe_rb/certs/icp-brasil-signer-roots.pem", __dir__)
+  SIGNER_INTERMEDIATES_BUNDLE = File.expand_path("dfe_rb/certs/icp-brasil-intermediates.pem", __dir__)
 
   class << self
     attr_accessor :logger
@@ -45,6 +47,7 @@ require_relative "dfe_rb/transport"
 require_relative "dfe_rb/states"
 require_relative "dfe_rb/cities"
 require_relative "dfe_rb/access_key"
+require_relative "dfe_rb/signer"
 require_relative "dfe_rb/signature"
 require_relative "dfe_rb/schema"
 require_relative "dfe_rb/formatter"

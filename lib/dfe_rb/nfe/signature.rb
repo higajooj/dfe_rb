@@ -20,6 +20,12 @@ module DfeRb
 
       def verify(xml) = DfeRb::Signature.verify(xml)
 
+      def certificate(xml, of: nil) = DfeRb::Signature.certificate(xml, of: of)
+
+      def signer(xml, at: Time.now, tax_id: nil, of: nil, **options)
+        DfeRb::Signature.signer(xml, at: at, tax_id: tax_id, of: of, **options)
+      end
+
       def digest_value(xml) = DfeRb::Signature.digest_value(xml)
 
       def digest_of(node) = DfeRb::Signature.digest_of(node)
