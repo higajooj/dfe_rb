@@ -22,6 +22,7 @@ module DfeRb
       def call(infdps)
         @issues = []
         inf = Marshal.load(Marshal.dump(infdps))
+        move_recipient(inf)
         normalize(inf, @layout.dps.find("infDPS"))
         inf["tpAmb"] ||= Environment.code(@environment)
         inf["verAplic"] ||= "dfe_rb #{DfeRb::VERSION}"
@@ -84,8 +85,18 @@ module DfeRb
         end
       end
 
-      def recipient_indicator(inf)
+      def move_recipient(inf)
         group = inf["IBSCBS"]
+        return unless @layout.recipient_in_dps? && group.is_a?(Hash)
+
+        %w[indDest dest].each do |tag|
+          value = group.delete(tag)
+          inf[tag] = value unless value.nil? || inf.key?(tag)
+        end
+      end
+
+      def recipient_indicator(inf)
+        group = @layout.recipient_in_dps? ? inf : inf["IBSCBS"]
         return unless group.is_a?(Hash)
 
         group["indDest"] ||= group["dest"] ? 1 : 0

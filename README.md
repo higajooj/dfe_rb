@@ -819,9 +819,9 @@ Two versions of the 1.01 layout are in force, and they differ in shape. The clie
 | Layout | Package | Where | What changes |
 | --- | --- | --- | --- |
 | `:v1_01` | `nfse_1.01` (09/02/2026) | production | the layout every production issuer sends today |
-| `:nt009` | `nfse_1.01_nt009` (20/10/2026) | produção restrita (homologação) | NT 009: alphanumeric CNPJ, `vAjusteBC` instead of `vDedRed` and `gReeRepRes`, `finNFSe` in `infDPS`, CST and cClassTrib straight under `IBSCBS/valores/trib`, `imovel` and `bensMoveis` reshaped, and the IBS/CBS group mandatory from the competence 01/10/2026 (E0855; the Simples Nacional's from 2027) |
+| `:nt009` | `nfse_1.01_nt009` (24/11/2026) | produção restrita (homologação) | NT 009: alphanumeric CNPJ, `vAjusteBC` instead of `vDedRed` and `gReeRepRes`, `finNFSe`, `indDest` and `dest` in `infDPS`, CST and cClassTrib straight under `IBSCBS/valores/trib`, `imovel`, `bensMoveis` and `comExt` reshaped, and the IBS/CBS group mandatory from the competence 01/10/2026 (E0855; the Simples Nacional's from 2027) |
 
-Produção restrita refuses a DPS of the production layout (E1235), so build for the layout of the environment you send to. The English names are the same in both; a name whose group a layout lacks (`deductions` under NT 009, `base_adjustment` before it) is refused with a suggestion. When the CGNFS-e publishes NT 009's schedule for production, `Layouts::DEFAULTS` follows it in a release.
+Produção restrita refuses a DPS of the production layout (E1235), so build for the layout of the environment you send to. The English names are the same in both; a name whose group a layout lacks (`deductions` under NT 009, `base_adjustment` before it) is refused with a suggestion. `recipient` works in the DPS and in `ibs_cbs` under both, and goes where the layout has it. The CGNFS-e's schedule of 25/11/2026 takes NT 009 to production on 07/12/2026; `Layouts::DEFAULTS` follows it in a release, and until then `layout: :nt009` picks it.
 
 ### After issuing
 
@@ -853,6 +853,8 @@ client.distribute(after: 0, cnpj: "12345678000280")   # another establishment of
 client.agreement("5002704").national_issuer?              # does the municipality issue through the Sefin Nacional?
 client.rates("5002704", service: "010101", on: Date.today).rate   # its ISSQN rate for a service
 ```
+
+Both raise `TransportError` when the Parametrização is off the air, as produção restrita's was on 28/11/2026 (HTTP 404); `agreement(...).found?` answers only for a municipality.
 
 ## EFD ICMS/IPI
 
@@ -1095,7 +1097,7 @@ Built from MOC 7.0 (Anexo I v7.03) and the NTs up to NT 2026.009, with the layou
 
 The NFC-e follows the same MOC and Anexo I, the rules each NT gives modelo 65 (NT 2015.002, 2018.004 for the cancellation by substitution, 2023.001, 2023.002 v1.01, 2023.003 v1.40, 2024.001, 2025.001 v1.03 for the QR code version 3, NT 2025.002, 2026.002 v1.11), with the parameters of the QR code as NT 2026.003 tabulates them and Anexo IV for the off-line contingency. The DANFE Simplificado Tipo 2 follows NT 2026.002 v1.11 and NT 2026.003 v1.00. Where an NT lists fewer CFOPs than another, the gem takes the wider list. Its web services come from the SVRS DF-e portal's "Relação de Serviços Web" (MG, missing there, from its own authorizer's answer), and the QR code and consultation addresses from the Portal Nacional da NFC-e (`nfce.encat.org`).
 
-The NFS-e follows the Anexos I and II of the Sistema Nacional NFS-e (v1.01 of 09/02/2026 and 22/01/2026 for production, and their produção restrita editions of 20/10/2026, NT 009 v1.01), with the layouts read from the packages `nfse-esquemas_xsd-v1-01-20260209` and `esquemas_prod_restrita_20261020`. Its API contract is the OpenAPI the Sefin Nacional, the ADN Contribuinte and the Parametrização publish (read on 18/11/2026, behind mutual TLS), with the contributors' manuals of the Emissor Público Nacional (v1.2) and of the ADN. The DPS is signed in RSA-SHA256, which produção restrita takes. The DANFSe (NT 008) is not printed; `Note#consult_url` gives its QR code's address.
+The NFS-e follows the Anexos I and II of the Sistema Nacional NFS-e (v1.01 of 09/02/2026 and 22/01/2026 for production, and their produção restrita editions of 24/11/2026 and 20/10/2026, NT 009 v1.01), with the layouts read from the packages `nfse-esquemas_xsd-v1-01-20260209` and `esquemas-xsd-producao-restrita-20261124`. Its API contract is the OpenAPI the Sefin Nacional, the ADN Contribuinte and the Parametrização publish (read on 18/11/2026 and 28/11/2026, behind mutual TLS), with the contributors' manuals of the Emissor Público Nacional (v1.2) and of the ADN. The DPS is signed in RSA-SHA256, which produção restrita takes. The DANFSe (NT 008) is not printed; `Note#consult_url` gives its QR code's address.
 
 The MDF-e is built from the MOC MDF-e 3.00b (with its Anexo I) and the NTs up to NT 2026.001, with the layout read from the `PL_MDFe_300b_NT012025_1.05` schema package; its distribution follows NT 2015.002 and `PL_MDFeDistDFe_100`. Its web service addresses are the SVRS portal's "Relação de Serviços Web".
 

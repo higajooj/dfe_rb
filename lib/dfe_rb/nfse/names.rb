@@ -23,6 +23,7 @@ module DfeRb
           environment: "tpAmb", issued_at: "dhEmi", software_version: "verAplic", series: "serie", number: "nDPS",
           service_date: "dCompet", issuer_type: "tpEmit", issuer_reason: "cMotivoEmisTI", rejected_key: "chNFSeRej",
           city_code: "cLocEmi", replaces: "subst", provider: "prest", taker: "toma", intermediary: "interm",
+          recipient_indicator: "indDest", recipient: "dest",
           service: "serv", values: "valores", ibs_cbs: "IBSCBS", purpose: "finNFSe"
         },
         "subst" => {key: "chSubstda", reason: "cMotivo", description: "xMotivo"},
@@ -37,7 +38,7 @@ module DfeRb
         "cServ" => {national_code: "cTribNac", municipal_code: "cTribMun", nbs: "cNBS", internal_code: "cIntContrib", description: "xDescServ"},
         "infoCompl" => {technical_document: "idDocTec", document_reference: "docRef", order: "xPed", order_items: "gItemPed", notes: "xInfComp"},
         "obra" => {property_registration: "inscImobFisc", code: "cObra", cib: "cCIB", address: "end"},
-        "atvEvento" => {name: "xNome", starts_on: "dtIni", ends_on: "dtFim", code: "idAtvEvt", address: "end"},
+        "atvEvento" => {city_code: "cMun", name: "xNome", starts_on: "dtIni", ends_on: "dtFim", code: "idAtvEvt", address: "end"},
         "valores" => {
           service: "vServPrest", discounts: "vDescCondIncond", deductions: "vDedRed", base_adjustment: "vAjusteBC",
           taxes: "trib", reimbursements: "gReeRepRes"
@@ -45,7 +46,7 @@ module DfeRb
         "vServPrest" => {received: "vReceb", amount: "vServ"},
         "vDescCondIncond" => {unconditional_discount: "vDescIncond", conditional_discount: "vDescCond"},
         "vDedRed" => {rate: "pDR", amount: "vDR", documents: "documentos"},
-        "vAjusteBC" => {rate: "pAjusteBCISSQN", amount: "vAjusteBCISSQN", documents: "documentos"},
+        "vAjusteBC" => {rate: "pAjusteBCISSQN", amount: "vAjusteBCISSQN", documents: "documentos", foreign_trade: "vAjusteBCIBSCBSComExt"},
         "docDedRed" => DOCUMENT.merge(kind: "tpDedRed", description: "xDescOutDed", deductible: "vDedutivelRedutivel", amount: "vDeducaoReducao",
           nfse_key: "chNFSe", nfe_key: "chNFe"),
         "docAjusteBC" => DOCUMENT.merge(kind: "tpAjusteBC", description: "xTpAjusteBC", document_total: "vTotDoc", amount: "vAjusteAplic"),

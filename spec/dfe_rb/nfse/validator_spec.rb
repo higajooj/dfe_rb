@@ -148,6 +148,84 @@ RSpec.describe DfeRb::Nfse::Validator do
     expect(issues(layout: :v1_01) { |d| d.__data.delete("IBSCBS") }).to eq([])
   end
 
+  it "checks the recipient in either layout" do
+    %i[nt009 v1_01].each do |layout|
+      found = issues(layout: layout) { |d| d.recipient cnpj: "11222333000180", name: "X", address: {foreign: {country: "US"}, city_code: "5002799"} }
+      path = (layout == :nt009) ? "dest" : "IBSCBS/dest"
+
+      expect(found).to include(a_string_matching(/\A#{path}\/CNPJ.*E0911/))
+      expect(issues(layout: layout) { |d| d.recipient_indicator 1 }).to include(a_string_matching(/\A#{path}: name.*E0910/))
+      expect(issues(layout: layout) { |d|
+        d.recipient cnpj: NfseHelpers::TAKER, name: "X"
+        d.recipient_indicator :taker
+      }).to include(a_string_matching(/\A#{path}: no recipient.*E0908/))
+    end
+  end
+
+  it "follows each layout's foreign trade declarations" do
+    trade = ->(tags) { ->(d) { d.service foreign_trade: tags } }
+
+    expect(issues(&trade.call("movTempBens" => 2))).to include(a_string_matching(/nDUIMP.*E0352/))
+    expect(issues(&trade.call("movTempBens" => 3))).to include(a_string_matching(/nDUE.*E0356/))
+    expect(issues(&trade.call("movTempBens" => 1, "nDUE" => "26BR0000000001"))).to include(a_string_matching(/no nDUIMP or nDUE.*E0354/))
+    expect(issues(layout: :v1_01, &trade.call("movTempBens" => 2))).to include(a_string_matching(/nDI.*E0352/))
+    expect(issues(layout: :v1_01, &trade.call("movTempBens" => 3))).to include(a_string_matching(/nRE.*E0356/))
+  end
+
+  it "checks the foreign trade adjustment of the IBS/CBS base, which may be negative" do
+    adjust = ->(value, issqn) {
+      issues { |d|
+        d.issqn issqn
+        d.base_adjustment foreign_trade: value
+      }
+    }
+
+    expect(adjust.call("-10.00", :export)).not_to include(a_string_matching(/E0500|E0501|negative/))
+    expect(adjust.call("10.00", :taxable)).to include(a_string_matching(/E0500/))
+    expect(adjust.call("-1000.01", :export)).to include(a_string_matching(/E0501/))
+  end
+
+  it "asks 17.10 for its event, and lets it name another city" do
+    event = ->(code, city) { issues { |d| d.service national_code: code, event: {city_code: city} } }
+
+    expect(issues { |d| d.service national_code: "171001" }).to include(a_string_matching(/E0390/))
+    expect(issues(layout: :v1_01) { |d| d.service national_code: "171001" }).not_to include(a_string_matching(/E0390/))
+    expect(event.call("171001", "5208707")).not_to include(a_string_matching(/E039[0345]/))
+    expect(event.call("120101", "5208707")).to include(a_string_matching(/E0393/))
+    expect(event.call("171001", NfseHelpers::CAMPO_GRANDE)).to include(a_string_matching(/E0394/))
+    expect(event.call("171001", "5002799")).to include(a_string_matching(/E0395/))
+  end
+
+  it "keeps the amount received and the issuing intermediary's name out of NT 009" do
+    intermediary = ->(d) {
+      d.issuer_type :intermediary
+      d.intermediary cnpj: "11222333000181", name: "INTERMEDIARIO SA"
+    }
+
+    expect(issues(&intermediary)).to include(a_string_matching(/E0295/))
+    expect(issues(&intermediary)).not_to include(a_string_matching(/E0423/))
+    expect(issues(layout: :v1_01, &intermediary)).to include(a_string_matching(/E0423/))
+    expect(issues { |d| d.received "1000.00" }).to include(a_string_matching(/E0424/))
+  end
+
+  it "asks the name of the taker under NT 009, unless it issues the DPS" do
+    unnamed = ->(d) { d.toma.delete("xNome") }
+
+    expect(issues(&unnamed)).to include(a_string_matching(/E0233/))
+    expect(issues { |d|
+      d.issuer_type :taker
+      unnamed.call(d)
+    }).not_to include(a_string_matching(/E0233/))
+  end
+
+  it "limits the operation of a service in maritime waters (E0915)" do
+    expect(issues { |d| d.service city_code: "0000000" }).to include(a_string_matching(/E0915/))
+    expect(issues { |d|
+      d.service city_code: "0000000"
+      d.ibs_cbs operation_indicator: "100301"
+    }).not_to include(a_string_matching(/E0915/))
+  end
+
   it "checks the IBS/CBS group's own consistency" do
     found = issues do |d|
       d.ibs_cbs class_code: "200001", recipient_indicator: 1, operation_type: :prepaid

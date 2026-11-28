@@ -21,7 +21,33 @@ RSpec.describe DfeRb::Nfse::Declaration do
     expect(at("tpEmit")).to eq("1")
     expect(at("verAplic")).to eq("dfe_rb #{DfeRb::VERSION}")
     expect(at("finNFSe")).to eq("0")
-    expect(at("IBSCBS/indDest")).to eq("0")
+    expect(at("indDest")).to eq("0")
+  end
+
+  it "takes the recipient of the DPS or of its IBS/CBS group, and writes it where the layout has it" do
+    recipient = {tax_id: "11.222.333/0001-81", name: "DESTINATARIO SA", address: taker_address}
+    {nt009: "/DPS/infDPS", v1_01: "/DPS/infDPS/IBSCBS"}.each do |layout, path|
+      given = [
+        service_declaration(clock: clock, layout: layout) { |d| d.recipient(**recipient) },
+        service_declaration(clock: clock, layout: layout) { |d| d.recipient { |r| recipient.each { |name, value| r.__assign(name => value) } } },
+        service_declaration(clock: clock, layout: layout) { |d| d.ibs_cbs recipient: recipient },
+        service_declaration(clock: clock, layout: layout) { |d| d.ibs_cbs { |group| group.recipient(**recipient) } }
+      ]
+      given.each do |declaration|
+        expect(declaration.issues).to eq([])
+        document = Nokogiri::XML(declaration.to_xml).tap(&:remove_namespaces!)
+        expect(document.at_xpath("#{path}/indDest").text).to eq("1")
+        expect(document.at_xpath("#{path}/dest/CNPJ").text).to eq("11222333000181")
+        expect(document.xpath("//dest").size).to eq(1)
+      end
+    end
+  end
+
+  it "says who the recipient is under NT 009 even without the IBS/CBS group" do
+    document = Nokogiri::XML(service_declaration(clock: clock) { |d| d.__data.delete("IBSCBS") }.to_xml).tap(&:remove_namespaces!)
+
+    expect(document.at_xpath("/DPS/infDPS/indDest").text).to eq("0")
+    expect(document.at_xpath("/DPS/infDPS/toma").next_element.name).to eq("indDest")
   end
 
   it "keeps the emission time across renders, so a retry sends the same DPS" do

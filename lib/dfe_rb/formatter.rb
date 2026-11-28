@@ -94,7 +94,7 @@ module DfeRb
     # as it requires (money always has two).
     def decimal(value, element)
       type = element.type
-      raise Invalid, "must not be negative" if value.negative?
+      raise Invalid, "must not be negative" if value.negative? && !signed?(type)
 
       places = fraction_places(type)
       rounded = value.round(places.max, half: :up)
@@ -108,6 +108,8 @@ module DfeRb
       end
       plain(rounded, places.max)
     end
+
+    def signed?(type) = type.patterns.any? { |pattern| pattern.start_with?("-?") }
 
     def plain(number, scale)
       integer, fraction = number.to_s("F").split(".")

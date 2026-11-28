@@ -15,7 +15,8 @@
 # The "lifecycle" example issues a note and cancels it. It needs an issuer registered in a
 # municipality that issues through the Sefin Nacional (Client#agreement says), and a service
 # code that municipality administers (Client#rates says), and is skipped without them:
-#   DFE_RB_LIVE_NFSE_CITY      the issuer's municipality (IBGE code)
+#   DFE_RB_LIVE_NFSE_CITY      the issuer's municipality (IBGE code); for the notes/cert one,
+#                              3550308 (São Paulo) with DFE_RB_LIVE_NFSE_SIMPLES=me_epp
 #   DFE_RB_LIVE_NFSE_SERVICE   the national service code (cTribNac, default 010101)
 #   DFE_RB_LIVE_NFSE_NBS       its NBS item (default 115021000)
 #   DFE_RB_LIVE_NFSE_SIMPLES   none, mei or me_epp (default none)
@@ -76,7 +77,12 @@ RSpec.describe "NFS-e against the Sistema Nacional's produção restrita", live:
 
   describe "protocol" do
     it "reads the municipality's agreement and rates" do
-      agreement = client.agreement
+      agreement = begin
+        client.agreement
+      rescue DfeRb::TransportError => e
+        raise unless e.http_status == 404
+        skip "produção restrita's Parametrização is off the air: #{e.message}"
+      end
 
       expect(agreement).to be_found
       expect(agreement).to be_national_issuer
@@ -85,6 +91,8 @@ RSpec.describe "NFS-e against the Sistema Nacional's produção restrita", live:
 
     it "takes the DPS's JSON, GZip, layout and signature, and judges it by the registers" do
       result = client.issue(declaration(first_number), recover: false)
+
+      client.cancel(result.key, reason: "Nota emitida em teste de producao restrita") if result.issued?
 
       expect(result.http_status).to be_between(200, 499)
       expect(result.errors.map(&:code)).not_to include("E1225", "E1226", "E1228", "E1229", "E1235", "E0714", "E0717", "E0718")
@@ -98,7 +106,12 @@ RSpec.describe "NFS-e against the Sistema Nacional's produção restrita", live:
     end
 
     it "takes a signed event and judges it by the note" do
-      result = client.cancel(fake_key, reason: "Erro na emissao da nota de teste")
+      result = begin
+        client.cancel(fake_key, reason: "Erro na emissao da nota de teste")
+      rescue DfeRb::TransportError => e
+        raise unless e.http_status == 500
+        skip "the Sefin answers HTTP 500, with no error, for a note that doesn't exist"
+      end
 
       expect(result).not_to be_registered
       expect(result.code).to eq("E1831")
@@ -112,13 +125,16 @@ RSpec.describe "NFS-e against the Sistema Nacional's produção restrita", live:
       result = client.issue!(declaration(first_number + 2))
       save(result.filename, result.nfse_xml)
 
-      expect(client.find(client.sign(declaration(first_number + 2))).key).to eq(result.key)
+      expect(client.find(result.id).key).to eq(result.key)
+      expect(client.issued?(result.id)).to be(true)
       expect(client.consult(result.key)).to be_found
+      expect(client.event(result.key, type: 101101)).not_to be_registered
 
       canceled = client.cancel(result.key, reason: "Nota emitida em teste de producao restrita")
       save(canceled.filename, canceled.event_xml) if canceled.registered?
 
       expect(canceled).to be_registered, canceled.errors.join("; ")
+      expect(client.event(result.key, type: 101101).event_xml).to eq(canceled.event_xml)
     end
   end
 end

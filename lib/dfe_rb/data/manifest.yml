@@ -878,12 +878,12 @@ documents:
     status: implemented
     dfe: [nfse, ibs_cbs]
     version: "1.01"
-    published: "2026-10-20"
+    published: "2026-11-24"
     production: null
     implemented_in: [lib/dfe_rb/nfse/validator.rb, lib/dfe_rb/nfse/resolver.rb, lib/dfe_rb/nfse/names.rb]
     source: gov.br/nfse, Biblioteca, Documentação técnica, Produção Restrita
-    sha256: 72b05981c8882cdd807f3acf901b669465360f9cf1b9d9e235ac4363dacfb2d8
-    note: The rules of the NT 009 layout (Layouts :nt009), which produção restrita runs. E0855 makes the IBS/CBS group mandatory from the competence 01/10/2026; the layout's note puts the Simples Nacional's from 2027, and the validator follows the note for an optant.
+    sha256: cf4d1d36daae5600060db2b36d9a84a703aa209cb099a0abbd7d3793c3e7e928
+    note: The rules of the NT 009 layout (Layouts :nt009), which produção restrita runs. E0855 makes the IBS/CBS group mandatory from the competence 01/10/2026; the layout's note puts the Simples Nacional's from 2027, and the validator follows the note for an optant. The edition of 24/11/2026 moves indDest and dest to infDPS, renames comExt's declarations (nDUIMP, nDUE), adds the event's cMun (E0393 to E0395), vAjusteBCIBSCBSComExt (E0500, E0501) and E0915, and refuses vReceb (E0424).
   - id: nfse-anexo-ii
     document: Anexo II, SEFIN/ADN, leiaute e regras do pedido de registro de evento e do evento (ANEXO_II-SEFIN_ADN-PedRegEvt_Evt-SNNFSe)
     kind: moc
@@ -910,18 +910,18 @@ documents:
     sha256: e7935cbd9470527c6cc32984c1b2263e614183bf0139ce2733eaaed2de9a8072
     note: What the Sefin Nacional validates in production. libxml2 reads TSSerieDPS's "^0{0,4}\d{1,5}$" with literal anchors and refuses every series, so Layout drops that one message and Validator checks the series.
   - id: nfse-esquemas-producao-restrita
-    document: NFSe, esquemas XSD de produção restrita (esquemas_prod_restrita_20261020)
+    document: NFSe, esquemas XSD de produção restrita (esquemas-xsd-producao-restrita-20261124)
     kind: schema
     status: implemented
     dfe: [nfse, events, ibs_cbs]
     version: "1.01"
-    published: "2026-10-20"
+    published: "2026-11-24"
     production: null
     implemented_in: [lib/dfe_rb/nfse/layouts.rb]
     schemas: [lib/dfe_rb/xml/schemas/nfse_1.01_nt009]
     source: gov.br/nfse, Biblioteca, Documentação técnica, Produção Restrita
-    sha256: 25fdcecc651a67a216496ab10d7566631e6ed10f721e37d62c7845dadb0ea267
-    note: NT 009's layout, also version 1.01. Produção restrita refuses a DPS of the production layout (E1235, 18/11/2026), so homologação builds this one. Its TSChaveNFSe puts the alphanumeric span of a key at positions 7 to 20, where TSIdNFSe and the key's formation put the inscription at 10 to 23, so an event for the key of a CNPJ with a letter in its last two places of the root or the branch fails the schema here as it would at the Sefin.
+    sha256: 1ca83c1a7929f6d5684c9a17700fe3d3a375e4ea12b7ccb832bfc369768902c0
+    note: NT 009's layout, also version 1.01. Produção restrita refuses a DPS of the production layout (E1235, 18/11/2026), so homologação builds this one; since 24/11/2026 it refuses the package of 20/10/2026 too, for its indDest inside IBSCBS. Its TSChaveNFSe puts the alphanumeric span of a key at positions 7 to 20, where TSIdNFSe and the key's formation put the inscription at 10 to 23, so an event for the key of a CNPJ with a letter in its last two places of the root or the branch fails the schema here as it would at the Sefin.
   - id: nfse-nt-009
     document: Nota Técnica SE/CGNFS-e nº 009, Reforma Tributária do Consumo
     kind: nt
@@ -933,7 +933,7 @@ documents:
     implemented_in: [lib/dfe_rb/nfse/layouts.rb, lib/dfe_rb/nfse/names.rb, lib/dfe_rb/nfse/resolver.rb, lib/dfe_rb/nfse/validator.rb]
     source: gov.br/nfse, Biblioteca, Documentação técnica, RTC
     sha256: cc86c9402e317e84eb3a9f48bbd5e0b8e3dcd84f2645700190c84d45bf1ea58e
-    note: Consolidates NT 001 to 005 and 007 into the layout of the produção restrita package. Its schedule for production is to be published (§1); until then production keeps Layouts :v1_01.
+    note: Consolidates NT 001 to 005 and 007 into the layout of the produção restrita package. The CGNFS-e's notice of 25/11/2026 schedules its production, Releases 1 to 3 on 07/12/2026 and Release 4 on 24/12/2026; until then it keeps Layouts :v1_01. Produção restrita has Releases 1 (20/10/2026) and 2 (24/11/2026); the package of 24/11/2026 already carries Release 3's condominios group.
   - id: nfse-nt-008
     document: Nota Técnica SE/CGNFS-e nº 008, DANFSe
     kind: nt
@@ -993,15 +993,15 @@ documents:
     implemented_in: [lib/dfe_rb/nfse/client.rb, lib/dfe_rb/nfse/endpoints.rb, lib/dfe_rb/nfse/transport.rb, lib/dfe_rb/nfse/results.rb]
     source: sefin.nfse.gov.br/SefinNacional/swagger/docs/v1, adn.nfse.gov.br/contribuintes and /parametrizacao (mutual TLS)
     sha256: null
-    note: Read on 18/11/2026 in both environments. Without cnpjConsulta, produção restrita's distribution answers REJEICAO with no error, so the client always names the taxpayer.
+    note: Read on 18/11/2026 in both environments, and on 28/11/2026 in produção restrita, where the answers differ from it. An event's query lists them in eventos[].arquivoXml, GZip in Base64 twice; /dps/{id} takes the 42 digits alone (E2400 otherwise); idDps carries the NFS-e's Id; an event for a note that doesn't exist gets HTTP 500; and the Parametrização answers 404 at every address, documentation included. Without cnpjConsulta, produção restrita's distribution answers REJEICAO with no error, so the client always names the taxpayer.
 
 awaiting:
-  - what: The production schedule of NT 009's layout (Layouts :nt009), which produção restrita runs since 20/10/2026
+  - what: NT 009's layout (Layouts :nt009) in production, scheduled for 07/12/2026 (Releases 1 to 3) and 24/12/2026 (Release 4, the Simples Nacional's), with the NT's new version the notice announces (the DPS's series in the note's key, notes issued by representatives)
     affects: Nfse::Layouts::DEFAULTS
-    source: NT 009 v1.01 §1 ("Será publicado no portal da NFS-e o cronograma de implantação")
-  - what: An issue-to-cancellation lifecycle in produção restrita with an issuer registered in a municipality of the national issuer. On 18/11/2026 the DPS and the event passed the schema and the signature (RSA-SHA256) and stopped at the registers (E0084, E1831), and Sidrolândia, the registered MS issuer's city, has no national issuer there
-    affects: Nfse::Client
-    source: spec/live/nfse_homologacao_spec.rb
+    source: gov.br/nfse, notice of 25/11/2026 (Release 2 of NT 009 in the test environment); the one of 29/10/2026 said 01/12/2026
+  - what: The Parametrização of produção restrita, off the air (HTTP 404) on 28/11/2026 since some time after 18/11/2026, so agreement and rates raise TransportError there
+    affects: Nfse::Client#agreement, Nfse::Client#rates
+    source: spec/live/nfse_homologacao_spec.rb; gov.br/nfse still gives adn.producaorestrita.nfse.gov.br/parametrizacao
   - what: Homologação evidence that a state's consultation page reads an off-line QR code's raw Base64 signature (`+`, `/`, `=`) as signed, at a state whose page checks it. MS (16/11/2026) shows the note from the raw, the percent-encoded and a tampered signature alike, so its page doesn't check the signature and proves nothing either way
     affects: Nfce::QrCode.offline
     source: NT 2026.003 §4.3.2 prints it raw but says nothing of how the page decodes the query (issue 4)

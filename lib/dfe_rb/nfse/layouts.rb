@@ -43,6 +43,9 @@ module DfeRb
 
       def nt009? = name == :nt009
 
+      # Whether the recipient (indDest, dest) goes in infDPS (NT 009, 2.11) rather than in IBSCBS.
+      def recipient_in_dps? = !dps.find("infDPS").find("indDest").nil?
+
       def inspect = "#<DfeRb::Nfse::Layout #{name} (#{package})>"
 
       private
@@ -65,17 +68,18 @@ module DfeRb
     #
     # - :v1_01, the package of 09/02/2026 (nfse-esquemas_xsd-v1-01-20260209), what the
     #   Sefin Nacional validates in production;
-    # - :nt009, the package of 20/10/2026 (esquemas_prod_restrita_20261020), NT 009 v1.01:
-    #   the alphanumeric CNPJ, `vAjusteBC` in place of `vDedRed` and `gReeRepRes`, `finNFSe`
-    #   in `infDPS`, CST and cClassTrib straight under `IBSCBS/valores/trib`, `imovel` and
-    #   `bensMoveis` reshaped. Produção restrita (homologação) runs it, and production will
-    #   once the CGNFS-e publishes its schedule.
+    # - :nt009, the package of 24/11/2026 (esquemas-xsd-producao-restrita-20261124), NT 009
+    #   v1.01 up to its Release 2: the alphanumeric CNPJ, `vAjusteBC` in place of `vDedRed`
+    #   and `gReeRepRes`, `finNFSe`, `indDest` and `dest` in `infDPS`, CST and cClassTrib
+    #   straight under `IBSCBS/valores/trib`, `imovel`, `bensMoveis` and `comExt` reshaped.
+    #   Produção restrita (homologação) runs it; the CGNFS-e schedules production's for
+    #   07/12/2026 (notice of 25/11/2026).
     module Layouts
       ALL = {
         v1_01: Layout.new(name: :v1_01, package: "nfse_1.01", version: "1.01",
           description: "layout 1.01 of 09/02/2026, in production"),
         nt009: Layout.new(name: :nt009, package: "nfse_1.01_nt009", version: "1.01",
-          description: "layout 1.01 of NT 009 (20/10/2026), in produção restrita")
+          description: "layout 1.01 of NT 009 (24/11/2026), in produção restrita")
       }.freeze
 
       # The layout each environment validates, until NT 009 reaches production.

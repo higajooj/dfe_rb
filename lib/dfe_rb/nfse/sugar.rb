@@ -33,6 +33,24 @@ module DfeRb
         nil
       end
 
+      # The recipient (indDest, dest) is the DPS's under NT 009 and the IBS/CBS group's before
+      # it. Either place takes it, whatever the layout; the Resolver moves one given in the group.
+      #
+      #   dps.recipient cnpj: "...", name: "..."
+      #   dps.ibs_cbs recipient: {cnpj: "...", name: "..."}
+      {"recipient" => "dest", "recipient_indicator" => "indDest"}.each do |name, tag|
+        register("infDPS", name) do |scope, data, args, kwargs, block|
+          element = scope.__element
+          home = element.find(tag) ? scope : scope.__child(element.find("IBSCBS"), data["IBSCBS"] ||= {})
+          home.__apply(tag, args, kwargs, block)
+        end
+
+        register("IBSCBS", name) do |scope, data, args, kwargs, block|
+          home = scope.__element.find(tag) ? scope : scope.__child(Layouts.fetch(:nt009).dps.find("infDPS"), data)
+          home.__apply(tag, args, kwargs, block)
+        end
+      end
+
       # A CNPJ or CPF, told apart by length: `provider tax_id: "..."`.
       %w[prest toma interm fornec dest].each do |tag|
         register(tag, "tax_id") { |_scope, data, args, _kwargs, _block| tax_id(data, args.first) }
