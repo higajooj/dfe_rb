@@ -93,6 +93,10 @@ module DfeRb
         checked_at = coerce_time(at)
         return build_result(:untrusted, nil, checked_at, reason: "missing signer certificate") unless cert
 
+        if Certificate.malformed_identity?(cert)
+          return build_result(:untrusted, cert, checked_at, reason: "malformed ICP-Brasil certificate identity")
+        end
+
         if ca_certificate?(cert)
           return build_result(:untrusted, cert, checked_at, reason: "signer certificate is a CA certificate")
         end
@@ -210,6 +214,7 @@ module DfeRb
 
       def key_usage_problem(cert)
         ku = cert.extensions.find { |ext| ext.oid == "keyUsage" }
+        # An omitted keyUsage places no restriction on a historical leaf.
         return nil unless ku
 
         usages = ku.value.split(",").map(&:strip)

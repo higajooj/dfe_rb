@@ -77,18 +77,18 @@ def fetch_url(url, tls12: true)
 end
 
 def download_zip(dest_path)
-  data = begin
-    expected_sha512 = fetch_url(HASH_HTTPS_URL).strip.split(/\s+/).first.downcase
-    body = fetch_url(ZIP_HTTPS_URL)
-    actual_sha512 = OpenSSL::Digest::SHA512.hexdigest(body)
-    raise "SHA-512 mismatch for ACcompactadox.zip: expected #{expected_sha512}, got #{actual_sha512}" unless actual_sha512 == expected_sha512
+  expected_sha512 = fetch_url(HASH_HTTPS_URL).strip.split(/\s+/).first&.downcase
+  raise "Missing authenticated SHA-512 for ACcompactadox.zip" unless expected_sha512&.match?(/\A[0-9a-f]{128}\z/)
 
-    warn "Fetched ACcompactadox.zip over HTTPS (TLS 1.2); SHA-512 verified."
-    body
-  rescue => e
-    warn "HTTPS fetch failed (#{e.message}); falling back to HTTP (all certificates still verified against pinned roots)."
+  data = begin
+    fetch_url(ZIP_HTTPS_URL)
+  rescue OpenSSL::SSL::SSLError => e
+    warn "HTTPS archive fetch failed (#{e.message}); fetching archive over HTTP with its authenticated checksum."
     fetch_url(ZIP_HTTP_URL, tls12: false)
   end
+  actual_sha512 = OpenSSL::Digest::SHA512.hexdigest(data)
+  raise "SHA-512 mismatch for ACcompactadox.zip: expected #{expected_sha512}, got #{actual_sha512}" unless actual_sha512 == expected_sha512
+
   File.binwrite(dest_path, data)
   dest_path
 end

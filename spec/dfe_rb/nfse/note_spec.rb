@@ -110,6 +110,19 @@ RSpec.describe DfeRb::Nfse::Note, "signature" do
     expect(note).to be_signed
   end
 
+  it "reads the national XML through the same payload it hashes" do
+    plain = described_class.new(nfse_xml(signed.xml))
+    expect(plain.payload_digest).to eq(DfeRb::Signature.digest_of(
+      Nokogiri::XML(plain.xml).at_xpath("/n:NFSe/n:infNFSe", "n" => DfeRb::Nfse::NAMESPACE), :sha256
+    ))
+  end
+
+  it "refuses an ambiguous fiscal payload" do
+    xml = Nokogiri::XML(nfse_xml(signed.xml))
+    xml.root.add_child(xml.root.element_children.first.dup)
+    expect { described_class.new(xml.to_xml) }.to raise_error(DfeRb::ValidationError, /one infNFSe/)
+  end
+
   it "tells an unsigned or tampered note" do
     expect(described_class.new(nfse_xml(signed.xml)).signature_problem).to eq("no signature references NFS#{nfse_key}")
 

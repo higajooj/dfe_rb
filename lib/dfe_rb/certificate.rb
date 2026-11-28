@@ -18,29 +18,67 @@ module DfeRb
     module Identity
       module_function
 
+      MALFORMED = Object.new.freeze
+
       def cnpj(certificate)
-        other_name(certificate, CNPJ_OID)&.slice(/\A[0-9A-Z]{12}[0-9]{2}\z/) ||
-          certificate.subject.to_a.find { |name, *| name == "CN" }&.dig(1).to_s[/:([0-9A-Z]{12}[0-9]{2})\z/, 1]
+        value = other_name(certificate, CNPJ_OID)
+        return value.slice(/\A[0-9A-Z]{12}[0-9]{2}\z/) if value.is_a?(String)
+        return if value == MALFORMED
+
+        common_name(certificate)[/:([0-9A-Z]{12}[0-9]{2})\z/, 1]
       end
 
       def cpf(certificate)
-        other_name(certificate, CPF_OID)&.slice(8, 11)&.slice(/\A\d{11}\z/) ||
-          certificate.subject.to_a.find { |name, *| name == "CN" }&.dig(1).to_s[/:(\d{11})\z/, 1]
+        value = other_name(certificate, CPF_OID)
+        return value.slice(8, 11)&.slice(/\A\d{11}\z/) if value.is_a?(String)
+        return if value == MALFORMED
+
+        common_name(certificate)[/:(\d{11})\z/, 1]
+      end
+
+      def malformed?(certificate)
+        cnpj = other_name(certificate, CNPJ_OID)
+        cpf = other_name(certificate, CPF_OID)
+        (cnpj && !(cnpj.is_a?(String) && cnpj.match?(/\A[0-9A-Z]{12}[0-9]{2}\z/))) ||
+          (cpf && !(cpf.is_a?(String) && cpf.slice(8, 11)&.match?(/\A\d{11}\z/)))
+      end
+
+      def common_name(certificate)
+        certificate.subject.to_a.find { |name, *| name == "CN" }&.dig(1).to_s
       end
 
       def other_name(certificate, oid)
-        san = certificate.extensions.find { |extension| extension.oid == "subjectAltName" }
-        return unless san
+        extensions = certificate.extensions.select { |extension| extension.oid == "subjectAltName" }
+        return if extensions.empty?
+        return MALFORMED unless extensions.one?
 
-        OpenSSL::ASN1.decode(san.value_der).value.each do |name|
+        names = OpenSSL::ASN1.decode(extensions.first.value_der)
+        return MALFORMED unless names.is_a?(OpenSSL::ASN1::Sequence)
+
+        values = []
+        names.value.each do |name|
           next unless name.tag_class == :CONTEXT_SPECIFIC && name.tag == 0
 
-          name_oid, value = name.value
-          return value.value.first.value.to_s.dup.force_encoding(Encoding::UTF_8) if name_oid.value == oid
+          return MALFORMED unless name.value.is_a?(Array) && name.value.size == 2
+
+          name_oid, wrapper = name.value
+          return MALFORMED unless name_oid.is_a?(OpenSSL::ASN1::ObjectId)
+          next unless name_oid.oid == oid
+
+          return MALFORMED unless wrapper.tag_class == :CONTEXT_SPECIFIC && wrapper.tag == 0 &&
+            wrapper.value.is_a?(Array) && wrapper.value.one?
+
+          value = wrapper.value.first
+          return MALFORMED unless [OpenSSL::ASN1::OctetString, OpenSSL::ASN1::UTF8String, OpenSSL::ASN1::PrintableString, OpenSSL::ASN1::IA5String].any? { |type| value.is_a?(type) }
+
+          text = value.value.dup.force_encoding(Encoding::UTF_8)
+          return MALFORMED unless text.valid_encoding?
+
+          values << text
         end
-        nil
-      rescue OpenSSL::ASN1::ASN1Error, NoMethodError
-        nil
+        (values.size > 1) ? MALFORMED : values.first
+      rescue OpenSSL::ASN1::ASN1Error
+        MALFORMED
       end
     end
     private_constant :Identity
@@ -52,6 +90,8 @@ module DfeRb
       def cnpj_of(certificate) = Identity.cnpj(certificate)
 
       def cpf_of(certificate) = Identity.cpf(certificate)
+
+      def malformed_identity?(certificate) = Identity.malformed?(certificate)
 
       def tax_id_of(certificate) = Identity.cnpj(certificate) || Identity.cpf(certificate)
 

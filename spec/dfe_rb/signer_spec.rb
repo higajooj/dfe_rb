@@ -119,6 +119,24 @@ RSpec.describe DfeRb::Signer do
       expect(result).to be_trusted
     end
 
+    it "refuses a malformed SAN identity even when the CN names the emitter" do
+      leaf = build_cert(subject: "/CN=EMPRESA:11444777000161", key: leaf_key, issuer: inter_cert, issuer_key: inter_key,
+        san: "otherName:2.16.76.1.3.3;UTF8:invalid")
+      expect(described_class.verify(leaf, at: Time.utc(2025, 1, 1), tax_id: "11444777000161", **trust)).to be_untrusted
+    end
+
+    it "checks time validity for the root and intermediate at the issue date" do
+      at = Time.utc(2025, 1, 1)
+      [true, false].each do |expired_root|
+        root = build_cert(subject: "/C=BR/O=ICP-Brasil/CN=Root", key: root_key, ca: true,
+          not_after: Time.utc(expired_root ? 2024 : 2030, 1, 1))
+        intermediate = build_cert(subject: "/C=BR/O=ICP-Brasil/CN=Intermediate", key: inter_key, issuer: root, issuer_key: root_key,
+          ca: true, not_after: Time.utc(expired_root ? 2030 : 2024, 1, 1))
+        leaf = build_cert(subject: "/CN=EMPRESA:11444777000161", key: leaf_key, issuer: intermediate, issuer_key: inter_key)
+        expect(described_class.verify(leaf, at:, roots: [root], intermediates: [intermediate])).to be_not_valid_at_time
+      end
+    end
+
     it "accepts an alphanumeric CNPJ and reads CPF from SAN or CN fallback" do
       alpha_leaf = build_cert(subject: "/CN=EMPRESA NOVA", key: leaf_key, issuer: inter_cert, issuer_key: inter_key,
         san: "otherName:2.16.76.1.3.3;UTF8:12ABC34501DE35")
