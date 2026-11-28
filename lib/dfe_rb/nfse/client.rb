@@ -133,14 +133,14 @@ module DfeRb
       # Declaration or the Id. Only the provider, the taker and the intermediary get it.
       def find(dps)
         id = dps_id(dps)
-        reply = raise_if_server_failed(request(:get, :dps, id: id))
+        reply = raise_if_server_failed(request_dps(:get, id))
         key = require_field(reply, "chaveAcesso") if reply.success?
         LookupResult.new(id: id, key: key, http_status: reply.status, errors: Message.list(reply.json, "erros", "erro"))
       end
 
       # Whether an NFS-e was generated from a DPS (HEAD /dps/{id}), which anyone may ask.
       def issued?(dps)
-        reply = request(:head, :dps, id: dps_id(dps))
+        reply = request_dps(:head, dps_id(dps))
         return true if reply.success?
         return false if reply.status == 404
 
@@ -256,6 +256,13 @@ module DfeRb
         address = url(service, **params)
         address += "?#{URI.encode_www_form(query)}" if query && !query.empty?
         transport.request(method, address, body)
+      end
+
+      # Asks about a DPS by its Id, "DPS" included, as in the document; where the Sefin refuses
+      # that as malformed (HTTP 400, E2400: produção restrita since 11/2026), by its 42 digits.
+      def request_dps(method, id)
+        reply = request(method, :dps, id: id)
+        (reply.status == 400) ? request(method, :dps, id: id.delete_prefix("DPS")) : reply
       end
 
       def raise_if_server_failed(reply)

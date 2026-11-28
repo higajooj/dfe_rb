@@ -172,6 +172,27 @@ RSpec.describe DfeRb::Nfse::Client do
       expect(nfse_client(missing).issued?(signed)).to be(false)
       expect { client.find("DPS1") }.to raise_error(ArgumentError, /42 characters/)
     end
+
+    it "asks by the 42 digits where the Sefin refuses the Id with its prefix (E2400)" do
+      malformed = error_answer(400, "E2400", "Identificador mal formado. O ID da DPS deve conter 42 números.")
+      transport.answer(:dps, malformed, [200, {"chaveAcesso" => nfse_key}], malformed, [404, nil])
+
+      expect(client.find(signed)).to have_attributes(found?: true, key: nfse_key, id: signed.id)
+      expect(client.issued?(signed)).to be(false)
+      expect(transport.calls_to(:dps).map(&:url)).to eq(["#{sefin}/dps/#{signed.id}", "#{sefin}/dps/#{signed.id.delete_prefix("DPS")}"] * 2)
+
+      refusing = NfseHelpers::FakeRest.new.answer(:dps, malformed)
+      expect(nfse_client(refusing).find(signed)).to have_attributes(found?: false, message: /mal formado/)
+      expect { nfse_client(refusing).issued?(signed) }.to raise_error(DfeRb::TransportError, /HTTP 400/)
+    end
+
+    it "recovers a lost answer where the Sefin takes the 42 digits only" do
+      transport.answer(:issue, DfeRb::TransportError.new("Net::ReadTimeout", maybe_processed: true))
+      transport.answer(:dps, error_answer(400, "E2400"), [200, {"chaveAcesso" => nfse_key}])
+      transport.answer(:consult, [200, {"chaveAcesso" => nfse_key, "nfseXmlGZipB64" => gzip64(nfse_xml(signed.xml))}])
+
+      expect(client.issue(signed)).to be_recovered
+    end
   end
 
   describe "events" do

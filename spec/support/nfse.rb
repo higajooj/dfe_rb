@@ -7,7 +7,7 @@ module NfseHelpers
     Call = Struct.new(:method, :url, :body)
 
     PATTERNS = {
-      issue: %r{/nfse\z}, consult: %r{/nfse/[0-9A-Z]{50}\z}, dps: %r{/dps/DPS}, event: %r{/nfse/[0-9A-Z]{50}/eventos\z},
+      issue: %r{/nfse\z}, consult: %r{/nfse/[0-9A-Z]{50}\z}, dps: %r{/dps/(DPS)?[0-9A-Z]{42}\z}, event: %r{/nfse/[0-9A-Z]{50}/eventos\z},
       event_query: %r{/eventos/\d+/\d+\z}, distribution: %r{/contribuintes/DFe/}, events: %r{/contribuintes/NFSe/},
       agreement: %r{/convenio\z}, rates: %r{/aliquota\z}
     }.freeze
