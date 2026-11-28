@@ -810,7 +810,27 @@ documents:
     tables: [lib/dfe_rb/certs/icp-brasil.pem]
     source: https://acraiz.icpbrasil.gov.br/credenciadas/RAIZ
     sha256: null
-    note: v5 expires on 2029-03-02.
+    note: TLS trust anchors only (DfeRb::CA_BUNDLE). v5 expires on 2029-03-02.
+  - id: icp-brasil-signer-chains
+    document: Cadeia Completa de Certificados das ACs da ICP-Brasil (ACcompactadox.zip)
+    kind: certificate
+    status: implemented
+    dfe: [nfe, nfce, mdfe, cte, nfse, events]
+    version: "2026-11-12"
+    published: "2026-11-12"
+    production: null
+    implemented_in: [lib/dfe_rb.rb, lib/dfe_rb/signer.rb, lib/dfe_rb/signature.rb, script/update_icp_brasil]
+    tables: [lib/dfe_rb/certs/icp-brasil-signer-roots.pem, lib/dfe_rb/certs/icp-brasil-intermediates.pem]
+    source: https://acraiz.icpbrasil.gov.br/credenciadas/CertificadosAC-ICP-Brasil/ACcompactadox.zip
+    sha256: 8e60e5264738a55051559d866b3b90f16f824dbb26dd08c8fef7889f20a6edd4
+    note: >-
+      Separate from TLS trust (icp-brasil.pem). Signer roots cover AC Raiz (unnumbered, 2001-2011), v1 (2008-2021),
+      v2 (2010-2023), v5 (2016-2029), v6 (2018-2038), v10 (2019-2032), v11 (2019-2032), v12 (2024-2037) and v13
+      (2025-2045), verified over HTTPS TLS 1.2 with hashsha512x.txt. Intermediates include only CA:TRUE certificates
+      cryptographically chaining to those roots. Not covered: revoked roots v3, v8 and v9; diplomatic root v4 and
+      AC-MRE-V1 (explicit ECC parameters rejected by OpenSSL 3); root v7 (unreadable public key in OpenSSL); four
+      expired AC VALID v2 intermediates whose parent AC VALID is absent from ITI's archive; and CRL/OCSP revocation
+      checking (offline check only).
 
   # ---------------------------------------------------------------- EFD
   - id: guia-efd-icms-ipi

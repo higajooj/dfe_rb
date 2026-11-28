@@ -19,7 +19,7 @@ Ruby client for the Brazilian SEFAZ DF-e web services, with an A1 certificate.
 Not covered yet: the NFC-e's EPEC (NT 2014.003) and QR code version 2 (with CSC), paper contingency of the NF-e (FS-IA, FS-DA), CT-e OS (modelo 67), CT-e Simplificado and GTV-e (modelo 64), the DACTE, DAMDFE and DANFSe, municipal NFS-e systems outside the Sistema Nacional, and the MDF-e's ANTT payment events.
 
 ```ruby
-gem "dfe_rb", github: "higajooj/dfe_rb", tag: "v0.24.0"
+gem "dfe_rb", github: "higajooj/dfe_rb", tag: "v0.25.0"
 ```
 
 Ruby 3.3+. Official terms are kept where there is no good translation (*homologação*, *chave de acesso*, *inutilização*, *protocolo*); the field names below are English, and every field is also reachable by its official tag name.
@@ -790,6 +790,18 @@ note.signature_problem               # nil when the Sefin's signature over infNF
 
 A note that comes as a file, from anyone, should be taken only when `signature_problem` is nil: it checks the Sefin's signature (the one referencing `NFS` + the key, not the DPS's inside), its digest and its value with the certificate it carries. `DfeRb::Signature.verify(xml, of: id)` checks the signature of a given Id in any document signed more than once.
 
+To also verify that the embedded certificate chains to ICP-Brasil at the signing time (`dhEmi`, `dhEvento` or `dhProc`), honors `basicConstraints` and `keyUsage`, and (when `tax_id:` is given) names the expected CNPJ root or CPF from `subjectAltName` otherName `2.16.76.1.3.3` / `2.16.76.1.3.1` (falling back to the CN):
+
+```ruby
+result = DfeRb::Signature.signer(xml, at: dh_emi, tax_id: emitter_cnpj)
+result.status          # :trusted, :untrusted, :unknown_issuer, :not_valid_at_time or :tax_id_mismatch
+result.trusted?        # true when the chain verified at `at` and matched `tax_id`
+result.cnpj            # signer's CNPJ, or nil
+result.cpf             # signer's CPF, or nil
+```
+
+`DfeRb::Signer.verify(certificate, at:, tax_id:)` checks an `OpenSSL::X509::Certificate` directly, and `DfeRb::Nfse::Note#signer` checks the outer `<NFSe>` signature. The signer check is strictly offline (no AIA fetching, no CRL or OCSP revocation checking) and uses its own trust anchors (`DfeRb::SIGNER_ROOTS_BUNDLE` and `DfeRb::SIGNER_INTERMEDIATES_BUNDLE`), separate from the TLS store (`DfeRb::CA_BUNDLE`). Because revocation is not checked offline — and because an attacker controls unverified XML dates or could sign an NFS-e with another ICP-Brasil certificate since official national docs do not pin Sefin Nacional's signing CNPJ/DN — confirm unverified or high-value documents with SEFAZ or Sefin Nacional (`consult`).
+
 `issue` returns a result whatever the Sefin says; `issue!` raises `DfeRb::Nfse::Rejected`. When the answer is lost (a timeout, an HTTP 5xx, a success without a readable NFS-e) or the Sefin says the series and number already produced a note (E0014), the client looks the DPS up by its Id and returns that note if it carries this same DPS (`result.recovered?`), or raises `Conflict` if it carries another. A note is this DPS's when its key is the one answered, its DPS has this Id, and the digest of its `infDPS`, computed by the gem, is the one signed.
 
 `sign` checks every input against the client's layout: a `Declaration`, raw XML (which also gets the business rules) and a `SignedDeclaration` restored from storage. A DPS signed elsewhere must be signed by its issuer (E0718), in RSA-SHA256 or RSA-SHA1.
@@ -1131,7 +1143,8 @@ Edited by hand:
 | NFS-e layouts and which one each environment validates | `lib/dfe_rb/xml/schemas/nfse_*`, `Nfse::Layouts::ALL` and `DEFAULTS` | gov.br/nfse, "Documentação Atual" and "Produção Restrita" | a new schema package, or NT 009's production schedule |
 | NFS-e rules | `nfse/validator.rb` (each rule cites its E-code), with `CONSTRUCTION`, `REAL_ESTATE`, `OPERATION_TYPE_SERVICES` and the dates `IBS_CBS_SINCE`, `IBS_CBS_REQUIRED_SINCE`, `IBS_CBS_REQUIRED_SIMPLES_SINCE` | Anexo I of the Sistema Nacional NFS-e and the NTs SE/CGNFS-e | each edition of Anexo I |
 | NFS-e API hosts | `nfse/endpoints.rb` (`BASES`, `SERVICES`) | the OpenAPI documents of the Sefin Nacional and the ADN | an address changes |
-| ICP-Brasil root CAs | `lib/dfe_rb/certs/icp-brasil.pem` (v5, v10, v11, v12; v5 expires 02/03/2029) | `acraiz.icpbrasil.gov.br/credenciadas/RAIZ` | ITI publishes a new root, or one expires |
+| ICP-Brasil root CAs (TLS) | `lib/dfe_rb/certs/icp-brasil.pem` (v5, v10, v11, v12; v5 expires 02/03/2029) | `acraiz.icpbrasil.gov.br/credenciadas/RAIZ` | ITI publishes a new root, or one expires |
+| ICP-Brasil signer chains | `lib/dfe_rb/certs/icp-brasil-signer-roots.pem` and `icp-brasil-intermediates.pem` (`rake certs:update`) | `acraiz.icpbrasil.gov.br/credenciadas/CertificadosAC-ICP-Brasil/ACcompactadox.zip` | ITI accredits a new AC or publishes a new root |
 
 State tables (internal ICMS and FCP rates, cBenef x CST, MVAs) aren't shipped, so they are the application's to keep current.
 

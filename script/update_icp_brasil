@@ -1,0 +1,194 @@
+#!/usr/bin/env ruby
+# Builds the ICP-Brasil signer trust anchors (lib/dfe_rb/certs/icp-brasil-signer-roots.pem)
+# and intermediate CA bundle (lib/dfe_rb/certs/icp-brasil-intermediates.pem) from ITI's
+# ACcompactadox.zip (Cadeia Completa: active + expired intermediates).
+#
+# Never modifies lib/dfe_rb/certs/icp-brasil.pem (the TLS trust bundle, DfeRb::CA_BUNDLE).
+# Accepts ONLY CA certificates (basicConstraints CA:TRUE) that cryptographically chain to
+# the pinned ICP-Brasil roots (the four roots already in icp-brasil.pem plus historical and
+# active ITI roots whose SHA-256 fingerprints were verified over HTTPS TLS 1.2 against
+# https://acraiz.icpbrasil.gov.br/credenciadas/RAIZ/ and hashsha512x.txt).
+#
+# Usage:
+#   ruby script/update_icp_brasil [--zip PATH] [--diff]
+
+require "digest"
+require "net/http"
+require "open3"
+require "openssl"
+require "optparse"
+require "tmpdir"
+require "uri"
+
+ROOT = File.expand_path("..", __dir__)
+TLS_ROOTS_PATH = File.join(ROOT, "lib/dfe_rb/certs/icp-brasil.pem")
+SIGNER_ROOTS_PATH = File.join(ROOT, "lib/dfe_rb/certs/icp-brasil-signer-roots.pem")
+INTERMEDIATES_PATH = File.join(ROOT, "lib/dfe_rb/certs/icp-brasil-intermediates.pem")
+
+ZIP_HTTPS_URL = "https://acraiz.icpbrasil.gov.br/credenciadas/CertificadosAC-ICP-Brasil/ACcompactadox.zip"
+ZIP_HTTP_URL = "http://acraiz.icpbrasil.gov.br/credenciadas/CertificadosAC-ICP-Brasil/ACcompactadox.zip"
+HASH_HTTPS_URL = "https://acraiz.icpbrasil.gov.br/credenciadas/CertificadosAC-ICP-Brasil/hashsha512x.txt"
+
+# Historical and active ICP-Brasil root CAs verified over HTTPS (TLS 1.2) from
+# https://acraiz.icpbrasil.gov.br/credenciadas/RAIZ/ and ACcompactadox.zip (hashsha512x.txt).
+# Revoked roots (v3, v8, v9) and v7 (unsupported public key parameters in OpenSSL) are excluded.
+ADDITIONAL_SIGNER_ROOTS = {
+  "Certificado_AC_Raiz.crt" => "687ea89089309d2cfe107db059fb10d676f45d3283aee056903eea0cf3c188f8",
+  "ICP-Brasil.crt" => "cbd8ed38d4a2d677d453d70dd8890af4f6374cba6299943f1ab3a6936c6fd795",
+  "ICP-Brasilv2.crt" => "fb47d92a9909fd4fa9bec02737543e1f3514ced747407a8d9cfa397b0915067c",
+  "ICP-Brasilv6.crt" => "3bdb9b509352f1d3d71c2bf64d9a38a4e6cebda27809d77f7ac476cbde6e314a",
+  "ICP-Brasilv13.crt" => "2b07d0bc02c4a6e0478ed22d0d99e8f97e1827b269097696a7feb6aad30c3ac8"
+}.freeze
+
+def sha256_hex(cert) = OpenSSL::Digest::SHA256.hexdigest(cert.to_der)
+
+def read_pem_certs(path)
+  File.read(path).scan(/-----BEGIN CERTIFICATE-----.+?-----END CERTIFICATE-----/m)
+    .map { |pem| OpenSSL::X509::Certificate.new(pem) }
+end
+
+def ca_certificate?(cert)
+  bc = cert.extensions.find { |ext| ext.oid == "basicConstraints" }
+  return false unless bc
+
+  bc.value.include?("CA:TRUE")
+end
+
+def self_signed?(cert)
+  cert.subject == cert.issuer && cert.verify(cert.public_key)
+rescue OpenSSL::OpenSSLError
+  false
+end
+
+def fetch_url(url, tls12: true)
+  uri = URI(url)
+  options = {open_timeout: 15, read_timeout: 60}
+  if uri.scheme == "https"
+    options[:use_ssl] = true
+    options[:verify_mode] = OpenSSL::SSL::VERIFY_PEER
+    options[:max_version] = OpenSSL::SSL::TLS1_2_VERSION if tls12
+  end
+  Net::HTTP.start(uri.host, uri.port, **options) do |http|
+    response = http.get(uri.request_uri)
+    raise "HTTP #{response.code} fetching #{url}" unless response.is_a?(Net::HTTPSuccess)
+
+    response.body
+  end
+end
+
+def download_zip(dest_path)
+  data = begin
+    expected_sha512 = fetch_url(HASH_HTTPS_URL).strip.split(/\s+/).first.downcase
+    body = fetch_url(ZIP_HTTPS_URL)
+    actual_sha512 = OpenSSL::Digest::SHA512.hexdigest(body)
+    raise "SHA-512 mismatch for ACcompactadox.zip: expected #{expected_sha512}, got #{actual_sha512}" unless actual_sha512 == expected_sha512
+
+    warn "Fetched ACcompactadox.zip over HTTPS (TLS 1.2); SHA-512 verified."
+    body
+  rescue => e
+    warn "HTTPS fetch failed (#{e.message}); falling back to HTTP (all certificates still verified against pinned roots)."
+    fetch_url(ZIP_HTTP_URL, tls12: false)
+  end
+  File.binwrite(dest_path, data)
+  dest_path
+end
+
+def extract_zip_certs(zip_path)
+  list, err, status = Open3.capture3("unzip", "-Z1", zip_path)
+  raise "unzip failed: #{err}" unless status.success?
+
+  certs = []
+  list.each_line do |line|
+    name = line.strip
+    next unless name.downcase.end_with?(".crt", ".cer", ".pem")
+
+    raw, _, st = Open3.capture3("unzip", "-p", zip_path, name)
+    next unless st.success? && !raw.empty?
+
+    begin
+      cert = OpenSSL::X509::Certificate.new(raw)
+      cert.public_key # ensure OpenSSL can decode the public key (skips v7)
+      certs << [name, cert]
+    rescue OpenSSL::OpenSSLError => e
+      warn "Skipping unreadable certificate #{name}: #{e.message}"
+    end
+  end
+  certs
+end
+
+def format_bundle(certs, header:)
+  sorted = certs.uniq { |c| sha256_hex(c) }.sort_by { |c| [c.subject.to_s, c.not_before.utc.iso8601, sha256_hex(c)] }
+  out = "# #{header}\n"
+  sorted.each do |cert|
+    out << "# #{cert.subject} (#{cert.not_before.utc.strftime("%Y-%m-%d")}..#{cert.not_after.utc.strftime("%Y-%m-%d")})\n"
+    out << cert.to_pem
+  end
+  out
+end
+
+options = {zip: nil, diff: false}
+OptionParser.new do |opts|
+  opts.on("--zip PATH", "Read ACcompactadox.zip from a local path instead of downloading") { |v| options[:zip] = v }
+  opts.on("--diff", "Report changes without writing") { options[:diff] = true }
+end.parse!
+
+Dir.mktmpdir do |dir|
+  zip_path = options[:zip] || download_zip(File.join(dir, "ACcompactadox.zip"))
+  zip_sha256 = Digest::SHA256.file(zip_path).hexdigest
+  candidates = extract_zip_certs(zip_path)
+
+  # 1. Assemble pinned signer roots: the 4 TLS roots + pinned historical/active roots from the ZIP.
+  tls_roots = read_pem_certs(TLS_ROOTS_PATH)
+  pinned_hashes = tls_roots.map { |c| sha256_hex(c) } + ADDITIONAL_SIGNER_ROOTS.values
+  signer_roots_by_hash = tls_roots.each_with_object({}) { |c, h| h[sha256_hex(c)] = c }
+
+  candidates.each do |name, cert|
+    digest = sha256_hex(cert)
+    next unless ADDITIONAL_SIGNER_ROOTS.value?(digest)
+    raise "Pinned root #{name} is not a valid self-signed CA" unless self_signed?(cert) && ca_certificate?(cert)
+
+    signer_roots_by_hash[digest] = cert
+  end
+
+  missing_roots = pinned_hashes - signer_roots_by_hash.keys
+  raise "Missing pinned signer roots: #{missing_roots.join(", ")}" unless missing_roots.empty?
+
+  signer_roots = signer_roots_by_hash.values
+
+  # 2. Keep ONLY non-root CA certificates that cryptographically chain to signer_roots.
+  store = OpenSSL::X509::Store.new
+  store.flags = OpenSSL::X509::V_FLAG_NO_CHECK_TIME
+  signer_roots.each { |r| store.add_cert(r) }
+
+  ca_candidates = candidates.filter_map do |_, cert|
+    next if signer_roots_by_hash.key?(sha256_hex(cert))
+    next if self_signed?(cert)
+    next unless ca_certificate?(cert)
+
+    cert
+  end.uniq { |c| sha256_hex(c) }
+
+  verified_intermediates = ca_candidates.select do |cert|
+    ctx = OpenSSL::X509::StoreContext.new(store, cert, ca_candidates)
+    ctx.verify
+  end
+
+  dropped = candidates.size - signer_roots.size - verified_intermediates.size
+  roots_pem = format_bundle(signer_roots, header: "ICP-Brasil signer trust anchors (generated by script/update_icp_brasil; never use for TLS)")
+  intermediates_pem = format_bundle(verified_intermediates, header: "ICP-Brasil intermediate CAs (generated by script/update_icp_brasil from ACcompactadox.zip)")
+
+  puts "ZIP SHA-256: #{zip_sha256}"
+  puts "Signer roots: #{signer_roots.size}"
+  puts "Verified intermediate CAs: #{verified_intermediates.size} (dropped #{dropped} other entries)"
+
+  if options[:diff]
+    [[SIGNER_ROOTS_PATH, roots_pem], [INTERMEDIATES_PATH, intermediates_pem]].each do |path, content|
+      current = File.exist?(path) ? File.read(path) : ""
+      puts "#{path}: #{(current == content) ? "unchanged" : "would change (#{current.bytesize} -> #{content.bytesize} bytes)"}"
+    end
+  else
+    File.write(SIGNER_ROOTS_PATH, roots_pem)
+    File.write(INTERMEDIATES_PATH, intermediates_pem)
+    puts "Wrote #{SIGNER_ROOTS_PATH} and #{INTERMEDIATES_PATH}"
+  end
+end

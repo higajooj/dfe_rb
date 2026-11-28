@@ -135,6 +135,15 @@ module DfeRb
 
       def signed? = signature_problem.nil?
 
+      # Checks the certificate of the outer <NFSe> signature against ICP-Brasil at `at`
+      # (dhProc, else dhEmi). Official national documentation names SERPRO (or the issuing
+      # municipality) without pinning a fixed CNPJ or Subject DN, so pass `tax_id: nil`
+      # unless you pin an expected authority and confirm uploaded notes with Nfse::Client#consult.
+      def signer(at: nil, tax_id: nil, **options)
+        checked_at = at || (processed_at && Time.iso8601(processed_at)) || issued_at || Time.now
+        DfeRb::Signature.signer(xml, at: checked_at, tax_id: tax_id, of: (key ? "NFS#{key}" : nil), **options)
+      end
+
       # The provider, as the Sefin wrote it from the registers (emit).
       def provider
         party("NFSe/infNFSe/emit", city: "enderNac/cMun")

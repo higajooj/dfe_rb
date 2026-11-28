@@ -23,7 +23,10 @@ module DfeRb
           certificate.subject.to_a.find { |name, *| name == "CN" }&.dig(1).to_s[/:([0-9A-Z]{12}[0-9]{2})\z/, 1]
       end
 
-      def cpf(certificate) = other_name(certificate, CPF_OID)&.slice(8, 11)
+      def cpf(certificate)
+        other_name(certificate, CPF_OID)&.slice(8, 11)&.slice(/\A\d{11}\z/) ||
+          certificate.subject.to_a.find { |name, *| name == "CN" }&.dig(1).to_s[/:(\d{11})\z/, 1]
+      end
 
       def other_name(certificate, oid)
         san = certificate.extensions.find { |extension| extension.oid == "subjectAltName" }
@@ -36,6 +39,8 @@ module DfeRb
           return value.value.first.value.to_s.dup.force_encoding(Encoding::UTF_8) if name_oid.value == oid
         end
         nil
+      rescue OpenSSL::ASN1::ASN1Error, NoMethodError
+        nil
       end
     end
     private_constant :Identity
@@ -44,6 +49,10 @@ module DfeRb
 
     class << self
       # CNPJ/CPF of a public X509 certificate, without requiring its private key.
+      def cnpj_of(certificate) = Identity.cnpj(certificate)
+
+      def cpf_of(certificate) = Identity.cpf(certificate)
+
       def tax_id_of(certificate) = Identity.cnpj(certificate) || Identity.cpf(certificate)
 
       # Takes a PKCS#12 (.pfx / .p12) file's bytes and its password. Many ICP-Brasil A1 files

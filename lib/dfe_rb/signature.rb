@@ -86,6 +86,28 @@ module DfeRb
       Nokogiri::XML(xml).at_xpath("//ds:Signature/ds:SignedInfo/ds:Reference/ds:DigestValue", "ds" => DS)&.text&.strip
     end
 
+    # The X.509 certificate embedded in the XML's <Signature> (first, or the one referencing `of`).
+    def certificate(xml, of: nil)
+      namespaces = {"ds" => DS}
+      document = Nokogiri::XML(xml)
+      signature = if of
+        document.xpath("//ds:Signature", namespaces).find { |node| node.at_xpath("ds:SignedInfo/ds:Reference/@URI", namespaces)&.value == "##{of}" }
+      else
+        document.at_xpath("//ds:Signature", namespaces)
+      end
+      encoded = signature&.at_xpath("ds:KeyInfo/ds:X509Data/ds:X509Certificate", namespaces)&.text
+      OpenSSL::X509::Certificate.new(Base64.decode64(encoded)) if encoded
+    rescue Nokogiri::XML::SyntaxError, OpenSSL::X509::CertificateError, ArgumentError
+      nil
+    end
+
+    # Checks the certificate embedded in the XML's <Signature> against ICP-Brasil at `at`
+    # (and optionally against the expected CNPJ/CPF `tax_id`). Does not verify the XML digest
+    # or signature value itself: call `verify` for that.
+    def signer(xml, at: Time.now, tax_id: nil, of: nil, **options)
+      DfeRb::Signer.verify(certificate(xml, of: of), at: at, tax_id: tax_id, **options)
+    end
+
     def digest_of(node, digest = :sha1)
       Base64.strict_encode64(OpenSSL::Digest.new(digest.to_s.upcase).digest(node.canonicalize(Nokogiri::XML::XML_C14N_1_0)))
     end
