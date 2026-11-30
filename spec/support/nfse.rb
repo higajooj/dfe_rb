@@ -7,7 +7,7 @@ module NfseHelpers
     Call = Struct.new(:method, :url, :body)
 
     PATTERNS = {
-      issue: %r{/nfse\z}, consult: %r{/nfse/[0-9A-Z]{50}\z}, dps: %r{/dps/DPS}, event: %r{/nfse/[0-9A-Z]{50}/eventos\z},
+      issue: %r{/nfse\z}, consult: %r{/nfse/[0-9A-Z]{50}\z}, dps: %r{/dps/(DPS)?[0-9A-Z]{42}\z}, event: %r{/nfse/[0-9A-Z]{50}/eventos\z},
       event_query: %r{/eventos/\d+/\d+\z}, distribution: %r{/contribuintes/DFe/}, events: %r{/contribuintes/NFSe/},
       agreement: %r{/convenio\z}, rates: %r{/aliquota\z}
     }.freeze
@@ -83,7 +83,7 @@ module NfseHelpers
 
   def issued_answer(signed_xml, key: nfse_key)
     [201, {"tipoAmbiente" => 2, "versaoAplicativo" => "SefinNacional_1.6.0", "dataHoraProcessamento" => "2026-11-18T10:00:01-04:00",
-           "idDps" => DfeRb::Nfse::Document.new(signed_xml).id, "chaveAcesso" => key, "nfseXmlGZipB64" => gzip64(nfse_xml(signed_xml, key: key)),
+           "idDps" => "NFS#{key}", "chaveAcesso" => key, "nfseXmlGZipB64" => gzip64(nfse_xml(signed_xml, key: key)),
            "alertas" => [{"codigo" => "A0001", "descricao" => "Alerta de teste"}]}]
   end
 

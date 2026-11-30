@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- **NFS-e issuing in produção restrita** follows NT 009's Release 2: the `:nt009` layout is now the package of 24/11/2026 (`esquemas-xsd-producao-restrita-20261124`), whose `indDest` and `dest` are the DPS's own (2.11), `indDest` even without the IBS/CBS group. `recipient` and `recipient_indicator` work in the DPS and in `ibs_cbs` under both layouts. The production layout (`:v1_01`) is unchanged; the CGNFS-e schedules NT 009 there for 07/12/2026.
+- The `:nt009` rules follow the Anexo I of 24/11/2026: `nDUIMP` and `nDUE` (E0352 to E0356), the event of 17.10 and its city (E0390, E0393 to E0395), `vAjusteBCIBSCBSComExt` (`base_adjustment foreign_trade:`, which may be negative; E0500, E0501), the taker and the intermediary who issue and their names (E0225, E0233, E0295), no `vReceb` (E0424, where E0423 asked for it) and the operations in maritime waters (E0915). The services 99.03 and 99.04 are no longer refused with E0309, a rule of the notes municipalities share. Under both layouts, only the services that carry an event take `atvEvento` (E0392).
+- `Nfse::Client#event` reads an event that exists: the Sefin answers a list (`eventos`), each event's GZip in Base64 twice, where its OpenAPI gives `eventoXmlGZipB64`. The log leaves that document out too.
+- `Nfse::Client#find`, `#issued?` and the recovery of a lost answer work in produção restrita, which refuses a DPS's Id with its prefix (E2400): the client asks again by its 42 digits. `IssueResult#id` is always the DPS's Id, where the Sefin puts the NFS-e's in `idDps`.
+- `Nfse::Client#agreement` and `#rates` say when the Parametrização is off the air (produção restrita's answers HTTP 404 at every address), and raise `TransportError` for an answer without JSON.
+
 ## 0.25.0
 
 - **Offline ICP-Brasil signer verification** (`DfeRb::Signer.verify`, `DfeRb::Signature.signer`, `DfeRb::Signature.certificate`, `DfeRb::Nfe::Signature.signer`, `DfeRb::Nfse::Signature.signer` and `DfeRb::Nfse::Note#signer`): checks that a document's embedded X.509 certificate chains to an ICP-Brasil root CA through the bundled intermediate ACs at the signing time (`at:`), honors `basicConstraints` and `keyUsage`, and (when `tax_id:` is given) matches the emitter's CNPJ root or CPF from `subjectAltName` otherName `2.16.76.1.3.3` / `2.16.76.1.3.1` (falling back to the CN). Returns a structured `DfeRb::Signer::Result` distinguishing `:trusted`, `:untrusted` (self-signed, outside ICP-Brasil, CA/keyUsage violation or forged issuer), `:unknown_issuer` (unbundled ICP-Brasil intermediate), `:not_valid_at_time` and `:tax_id_mismatch`. Strictly offline (no AIA fetching, no CRL/OCSP revocation checks).

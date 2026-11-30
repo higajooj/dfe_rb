@@ -22,6 +22,7 @@ module DfeRb
       def call(infdps)
         @issues = []
         inf = Marshal.load(Marshal.dump(infdps))
+        move_recipient(inf)
         normalize(inf, @layout.dps.find("infDPS"))
         inf["tpAmb"] ||= Environment.code(@environment)
         inf["verAplic"] ||= "dfe_rb #{DfeRb::VERSION}"
@@ -84,8 +85,26 @@ module DfeRb
         end
       end
 
-      def recipient_indicator(inf)
+      def move_recipient(inf)
         group = inf["IBSCBS"]
+        return unless @layout.recipient_in_dps? && group.is_a?(Hash)
+
+        moved = group.slice("indDest", "dest").compact
+        group.delete("indDest")
+        group.delete("dest")
+        inf.delete("IBSCBS") if group.empty? && !moved.empty?
+        inf.merge!(moved) { |_tag, given, nested| merge(given, nested) }
+      end
+
+      # What the DPS gives wins, field by field, over what its IBS/CBS group gives.
+      def merge(given, nested)
+        return given unless given.is_a?(Hash) && nested.is_a?(Hash)
+
+        nested.merge(given) { |_tag, inner, outer| merge(outer, inner) }
+      end
+
+      def recipient_indicator(inf)
+        group = @layout.recipient_in_dps? ? inf : inf["IBSCBS"]
         return unless group.is_a?(Hash)
 
         group["indDest"] ||= group["dest"] ? 1 : 0

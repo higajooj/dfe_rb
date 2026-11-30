@@ -19,8 +19,10 @@ module DfeRb
       SERIES = Layout::SERIES
       CONSTRUCTION = %w[070201 070202 070401 070501 070502 070601 070602 070701 070801 071701 071901 141403 141404].freeze
       CONSTRUCTION_OPTIONAL = "990101"
+      EVENT_OPTIONAL = "990101"
       CIVIL_CONSTRUCTION = %w[070201 070202 070401 070501 070502 070601 070602 070701 070801 071701 071901].freeze
       REAL_ESTATE_OPERATIONS = {v1_01: %w[020101 020201 020301], nt009: %w[020101 020201 020202 020301 020401]}.freeze
+      MARITIME_OPERATIONS = %w[100101 100102 100201 100301 100302 100401 100501 100502 100601].freeze
       OPERATION_TYPE_SERVICES = %w[2505 1509 1712 1005].freeze
       IBS_CBS_SINCE = Date.new(2026, 1, 1)
       # NT 009 makes the IBS/CBS group mandatory from this competence (E0855); its layout's
@@ -134,6 +136,7 @@ module DfeRb
         issuer_party
         taker_rules
         intermediary_rules
+        recipient
       end
 
       def party(data, path, cnpj:, cpf:, no_nif:, city: "E0130")
@@ -141,6 +144,22 @@ module DfeRb
         add("#{path}/CPF: #{data["CPF"]} has a wrong check digit (#{cpf})") if data["CPF"] && !TaxId.valid_cpf?(data["CPF"].to_s)
         add("#{path}/cNaoNIF: 0 (not informed on the original note) is refused (#{no_nif})") if data["cNaoNIF"].to_s == "0"
         city(data.dig("end", "endNac", "cMun"), "#{path}/end/endNac/cMun", city) if data.dig("end", "endNac")
+      end
+
+      def recipient
+        group = @layout.recipient_in_dps? ? inf : inf["IBSCBS"]
+        return unless group.is_a?(Hash)
+
+        path = @layout.recipient_in_dps? ? "dest" : "IBSCBS/dest"
+        indicator = group["indDest"].to_s
+        add("#{path}: no recipient when indDest is 0, the taker (E0908)") if indicator == "0" && group["dest"]
+        add("#{path}: name the recipient when indDest is 1 (E0910)") if indicator == "1" && !group["dest"]
+        dest = group["dest"] or return
+
+        add("#{path}/CNPJ: #{dest["CNPJ"]} has a wrong check digit (E0911)") if dest["CNPJ"] && !TaxId.valid_cnpj?(dest["CNPJ"].to_s)
+        add("#{path}/CPF: #{dest["CPF"]} has a wrong check digit (E0913)") if dest["CPF"] && !TaxId.valid_cpf?(dest["CPF"].to_s)
+        city(dest.dig("end", "endNac", "cMun"), "#{path}/end/endNac/cMun", "E0920") if dest.dig("end", "endNac")
+        add("#{path}/end/endExt: give the address abroad of a recipient identified by NIF or cNaoNIF (E0923)") if (dest["NIF"] || dest.key?("cNaoNIF")) && !dest.dig("end", "endExt")
       end
 
       def issuer_party
@@ -169,7 +188,14 @@ module DfeRb
         if taker["CNPJ"] && taker["CNPJ"] == provider["CNPJ"]
           add("toma/CNPJ: the taker is the provider (E0202)")
         end
-        named = @layout.nt009? ? (taker["CNPJ"] || taker["CPF"] || taker["NIF"]) : taker["NIF"]
+        if @layout.nt009? && issuer_type == TAKER && taker["xNome"]
+          add("toma/xNome: leave the name of the taker issuing the DPS out (E0225)")
+        end
+        named = if @layout.nt009?
+          issuer_type != TAKER && (taker["CNPJ"] || taker["CPF"] || taker["NIF"])
+        else
+          taker["NIF"]
+        end
         add("toma/xNome: name the taker identified by #{@layout.nt009? ? "CNPJ, CPF or NIF" : "NIF"} (E0233)") if named && blank?(taker["xNome"])
         if issuer_type == PROVIDER && taker["CNPJ"] && !taker.dig("end", "endNac")
           add("toma/end/endNac: give the address in Brazil of a taker identified by CNPJ (E0235)")
@@ -185,6 +211,9 @@ module DfeRb
       def intermediary_rules
         return unless intermediary
 
+        if @layout.nt009? && issuer_type == INTERMEDIARY && intermediary["xNome"]
+          add("interm/xNome: leave the name of the intermediary issuing the DPS out (E0295)")
+        end
         add("interm/xNome: name the intermediary identified by NIF (E0292)") if intermediary["NIF"] && blank?(intermediary["xNome"])
         if issuer_type == PROVIDER && intermediary["CNPJ"] && !intermediary.dig("end", "endNac")
           add("interm/end/endNac: give the address in Brazil of an intermediary identified by CNPJ (E1388)")
@@ -211,9 +240,6 @@ module DfeRb
         place = inf.dig("serv", "locPrest", "cLocPrestacao")
         city(place, "serv/locPrest/cLocPrestacao", "E0302") unless place.nil? || place.to_s == "0000000"
         add("serv/cServ/cTribMun: 000 is refused (E0315)") if inf.dig("serv", "cServ", "cTribMun").to_s == "000"
-        if @layout.nt009? && (national_code.start_with?("9903") || national_code == "990401")
-          add("serv/cServ/cTribNac: #{national_code} is refused (E0309)")
-        end
         if inf["IBSCBS"] && blank?(inf.dig("serv", "cServ", "cNBS"))
           add("serv/cServ/cNBS: a DPS with the IBS/CBS group names the service's NBS item (E0322)")
         end
@@ -236,28 +262,46 @@ module DfeRb
       def event
         return if national_code.empty?
 
-        add("serv/atvEvento: a service of item 12 carries the atvEvento group (E0390)") if national_code.start_with?("12") && !inf.dig("serv", "atvEvento")
+        group = inf.dig("serv", "atvEvento")
+        services = @layout.nt009? ? "item 12 or 17.10" : "item 12"
+        carries = national_code.start_with?("12") || (@layout.nt009? && national_code.start_with?("1710"))
+        if carries && !group
+          add("serv/atvEvento: a service of #{services} carries the atvEvento group (E0390)")
+        elsif group && !carries && national_code != EVENT_OPTIONAL
+          add("serv/atvEvento: only the services of #{services} and 99.01.01 take the atvEvento group, not #{national_code} (E0392)")
+        end
+        event_city(group["cMun"]) if group && group["cMun"]
+      end
+
+      def event_city(code)
+        path = "serv/atvEvento/cMun"
+        add("#{path}: only the services 12.13 and 17.10 give the event's city (E0393)") unless national_code.start_with?("1213", "1710")
+        add("#{path}: leave the event's city out when it is the place of service, cLocPrestacao (E0394)") if code.to_s == inf.dig("serv", "locPrest", "cLocPrestacao").to_s
+        city(code, path, "E0395")
       end
 
       def foreign_trade
         trade = inf.dig("serv", "comExt") or return
 
         movement = trade["movTempBens"].to_s
-        add("serv/comExt/nDI: give the import declaration when movTempBens is 2 (E0352)") if movement == "2" && blank?(trade["nDI"])
-        add("serv/comExt: no nDI or nRE when movTempBens is 1 (E0354)") if movement == "1" && (trade["nDI"] || trade["nRE"])
-        add("serv/comExt/nRE: give the export registration when movTempBens is 3 (E0356)") if movement == "3" && blank?(trade["nRE"])
+        import, export = @layout.nt009? ? %w[nDUIMP nDUE] : %w[nDI nRE]
+        add("serv/comExt/#{import}: give the import declaration when movTempBens is 2 (E0352)") if movement == "2" && blank?(trade[import])
+        add("serv/comExt: no #{import} or #{export} when movTempBens is 1 (E0354)") if movement == "1" && (trade[import] || trade[export])
+        add("serv/comExt/#{export}: give the export declaration when movTempBens is 3 (E0356)") if movement == "3" && blank?(trade[export])
       end
 
       def values
         amount = service_amount
         received = values_group.dig("vServPrest", "vReceb")
-        if issuer_type == INTERMEDIARY
+        if @layout.nt009?
+          add("valores/vServPrest/vReceb: no issuer gives the amount received (E0424)") if received
+        elsif issuer_type == INTERMEDIARY
           add("valores/vServPrest/vReceb: the intermediary issuing the DPS gives the amount it received (E0423)") if received.nil?
         elsif received
           add("valores/vServPrest/vReceb: only the intermediary issuing the DPS gives it (E0424)")
         end
         received_amount = decimal(received)
-        if received_amount && amount && received_amount < amount
+        if !@layout.nt009? && received_amount && amount && received_amount < amount
           add("valores/vServPrest/vReceb: #{received} is less than vServ, #{amount.to_s("F")} (E0425)")
         end
 
@@ -271,6 +315,15 @@ module DfeRb
         path = @layout.nt009? ? %w[vAjusteBC pAjusteBCISSQN] : %w[vDedRed pDR]
         rate = decimal(values_group.dig(*path))
         add("valores/#{path.join("/")}: must be more than 0 and at most 100 (E0453)") if rate && !(rate.positive? && rate <= 100)
+        foreign_trade_adjustment(amount) if @layout.nt009?
+      end
+
+      def foreign_trade_adjustment(amount)
+        path = "valores/vAjusteBC/vAjusteBCIBSCBSComExt"
+        value = decimal(values_group.dig("vAjusteBC", "vAjusteBCIBSCBSComExt"))&.round(2) or return
+        allowed = (issuer_type == PROVIDER) ? "3" : "1"
+        add("#{path}: only an export (tribISSQN 3) or an import (the taker or the intermediary issuing, tribISSQN 1) gives it (E0500)") unless issqn == allowed
+        add("#{path}: #{value.to_s("F")} takes off more than vServ (E0501)") if amount && value.negative? && value.abs > amount
       end
 
       def municipal_tax
@@ -362,22 +415,10 @@ module DfeRb
         end
 
         add("IBSCBS: only a competence from 01/01/2026 declares the IBS and the CBS (E0850)") if date && date < IBS_CBS_SINCE
-        recipient(group)
         operation_type(group)
         classification(group)
+        maritime(group)
         real_estate(group)
-      end
-
-      def recipient(group)
-        indicator = group["indDest"].to_s
-        add("IBSCBS/dest: no recipient when indDest is 0, the taker (E0908)") if indicator == "0" && group["dest"]
-        add("IBSCBS/dest: name the recipient when indDest is 1 (E0910)") if indicator == "1" && !group["dest"]
-        dest = group["dest"] or return
-
-        add("IBSCBS/dest/CNPJ: #{dest["CNPJ"]} has a wrong check digit (E0911)") if dest["CNPJ"] && !TaxId.valid_cnpj?(dest["CNPJ"].to_s)
-        add("IBSCBS/dest/CPF: #{dest["CPF"]} has a wrong check digit (E0913)") if dest["CPF"] && !TaxId.valid_cpf?(dest["CPF"].to_s)
-        city(dest.dig("end", "endNac", "cMun"), "IBSCBS/dest/end/endNac/cMun", "E0920") if dest.dig("end", "endNac")
-        add("IBSCBS/dest/end/endExt: give the address abroad of a recipient identified by NIF or cNaoNIF (E0923)") if (dest["NIF"] || dest.key?("cNaoNIF")) && !dest.dig("end", "endExt")
       end
 
       def operation_type(group)
@@ -404,6 +445,13 @@ module DfeRb
         if regular["cClassTribReg"].to_s[0, 3] != regular["CSTReg"].to_s
           add("IBSCBS/gTribRegular: cClassTribReg #{regular["cClassTribReg"]} is not of CSTReg #{regular["CSTReg"]} (E0970)")
         end
+      end
+
+      def maritime(group)
+        return unless @layout.nt009? && inf.dig("serv", "locPrest", "cLocPrestacao").to_s == "0000000"
+        return if blank?(group["cIndOp"]) || MARITIME_OPERATIONS.include?(group["cIndOp"].to_s)
+
+        add("IBSCBS/cIndOp: a service in maritime waters (cLocPrestacao 0000000) takes #{MARITIME_OPERATIONS.join(", ")} (E0915)")
       end
 
       def real_estate(group)

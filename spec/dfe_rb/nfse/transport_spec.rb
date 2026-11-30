@@ -38,7 +38,7 @@ RSpec.describe DfeRb::Nfse::Transport do
     logger = Object.new
     %i[info debug].each { |level| logger.define_singleton_method(level) { |&block| output.puts(block.call) } }
     logged = described_class.new(certificate: certificate, logger: logger)
-    stub_request(:post, url).to_return(status: 201, body: {"chaveAcesso" => "1", "nfseXmlGZipB64" => "SECRET"}.to_json)
+    stub_request(:post, url).to_return(status: 201, body: {"chaveAcesso" => "1", "nfseXmlGZipB64" => "SECRET", "arquivoXml" => "SECRET"}.to_json)
 
     logged.request(:post, url, {"dpsXmlGZipB64" => "SECRET"})
 

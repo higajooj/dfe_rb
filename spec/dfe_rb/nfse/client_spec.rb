@@ -172,6 +172,29 @@ RSpec.describe DfeRb::Nfse::Client do
       expect(nfse_client(missing).issued?(signed)).to be(false)
       expect { client.find("DPS1") }.to raise_error(ArgumentError, /42 characters/)
     end
+
+    it "asks by the 42 digits where the Sefin refuses the Id with its prefix (E2400)" do
+      malformed = error_answer(400, "E2400", "Identificador mal formado. O ID da DPS deve conter 42 números.")
+      transport.answer(:dps, malformed, [200, {"chaveAcesso" => nfse_key}], malformed, [404, nil])
+
+      expect(client.find(signed)).to have_attributes(found?: true, key: nfse_key, id: signed.id)
+      expect(client.issued?(signed)).to be(false)
+      expect(transport.calls_to(:dps).map(&:url)).to eq(["#{sefin}/dps/#{signed.id}", "#{sefin}/dps/#{signed.id.delete_prefix("DPS")}"] * 2)
+
+      bodyless = NfseHelpers::FakeRest.new.answer(:dps, DfeRb::TransportError.new("HTTP 400", maybe_processed: false, http_status: 400), [200, {"chaveAcesso" => nfse_key}])
+      expect(nfse_client(bodyless).find(signed)).to be_found
+      refusing = NfseHelpers::FakeRest.new.answer(:dps, malformed)
+      expect(nfse_client(refusing).find(signed)).to have_attributes(found?: false, message: /mal formado/)
+      expect { nfse_client(refusing).issued?(signed) }.to raise_error(DfeRb::TransportError, /HTTP 400/)
+    end
+
+    it "recovers a lost answer where the Sefin takes the 42 digits only" do
+      transport.answer(:issue, DfeRb::TransportError.new("Net::ReadTimeout", maybe_processed: true))
+      transport.answer(:dps, error_answer(400, "E2400"), [200, {"chaveAcesso" => nfse_key}])
+      transport.answer(:consult, [200, {"chaveAcesso" => nfse_key, "nfseXmlGZipB64" => gzip64(nfse_xml(signed.xml))}])
+
+      expect(client.issue(signed)).to be_recovered
+    end
   end
 
   describe "events" do
@@ -234,6 +257,24 @@ RSpec.describe DfeRb::Nfse::Client do
       expect(client.events(nfse_key).documents.first).to have_attributes(event?: true, event_type: "CANCELAMENTO", xml: "<evento/>",
         filename: "#{nfse_key}_cancelamento_7-evento.xml")
     end
+
+    it "reads an event from the list the Sefin answers, its GZip in Base64 twice or once" do
+      entry = {"chaveAcesso" => nfse_key, "tipoEvento" => 101101, "numeroPedidoRegistroEvento" => 1,
+               "dataHoraRecebimento" => "2026-11-28T17:40:31.417", "arquivoXml" => Base64.strict_encode64(gzip64("<evento/>"))}
+      other = entry.merge("numeroPedidoRegistroEvento" => 2, "arquivoXml" => gzip64("<evento>2</evento>"))
+      transport.answer(:event_query, [200, {"tipoAmbiente" => 2, "eventos" => [other, entry]}])
+
+      expect(client.event(nfse_key, type: "101101")).to have_attributes(registered?: true, event_xml: "<evento/>", type: "101101",
+        filename: "#{nfse_key}_101101-evento.xml")
+      expect(client.event(nfse_key, type: 101101, sequence: 2).event_xml).to eq("<evento>2</evento>")
+      expect { client.event(nfse_key, type: 203202) }.to raise_error(DfeRb::TransportError, /without the event 203202 \(1\) of #{nfse_key}/)
+    end
+
+    it "says when the note has no such event" do
+      transport.answer(:event_query, [404, {"tipoAmbiente" => 2, "versaoAplicativo" => "SefinNacional_1.6.0"}])
+
+      expect(client.event(nfse_key, type: 101101)).to have_attributes(registered?: false, http_status: 404, errors: [])
+    end
   end
 
   describe "#distribute" do
@@ -276,6 +317,19 @@ RSpec.describe DfeRb::Nfse::Client do
       expect(rates).to have_attributes(found?: true, rate: BigDecimal(2))
       expect(rates.rates.first).to have_attributes(taxed?: true, starts_on: Date.new(2025, 12, 19), ends_on: nil)
       expect { client.rates(service: "0101") }.to raise_error(ArgumentError, /6-digit/)
+    end
+
+    it "tells a municipality without an agreement from the API off the air" do
+      transport.answer(:agreement, [404, {"mensagem" => "Convênio não encontrado"}], DfeRb::TransportError.new("HTTP 404 from adn", maybe_processed: false, http_status: 404),
+        DfeRb::TransportError.new("Net::OpenTimeout", maybe_processed: false))
+      transport.answer(:rates, [200, nil])
+
+      expect(client.agreement).to have_attributes(found?: false, message: "Convênio não encontrado")
+      expect { client.agreement }.to raise_error(DfeRb::TransportError, %r{HTTP 404.*#{adn}/parametrizacao/5002704/convenio.*off the air}) { |error|
+        expect(error).to have_attributes(http_status: 404, maybe_processed?: false)
+      }
+      expect { client.agreement }.to raise_error(DfeRb::TransportError, "Net::OpenTimeout")
+      expect { client.rates(service: "010101") }.to raise_error(DfeRb::TransportError, /HTTP 200 without an answer/)
     end
   end
 end

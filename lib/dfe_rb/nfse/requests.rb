@@ -35,8 +35,13 @@ module DfeRb
         Base64.strict_encode64(buffer.string)
       end
 
+      GZIP_MAGIC = "\x1F\x8B".b.freeze
+
+      # The document in an answer. The Sefin's event query encodes its GZip in Base64 twice.
       def unpack(payload)
-        Zlib::GzipReader.new(StringIO.new(Base64.decode64(payload.to_s))).read.force_encoding(Encoding::UTF_8)
+        data = Base64.decode64(payload.to_s)
+        data = Base64.decode64(data) unless data.start_with?(GZIP_MAGIC)
+        Zlib::GzipReader.new(StringIO.new(data)).read.force_encoding(Encoding::UTF_8)
       rescue Zlib::Error => e
         raise TransportError.new("the document in the answer is not GZip in Base64: #{e.message}", maybe_processed: true)
       end
