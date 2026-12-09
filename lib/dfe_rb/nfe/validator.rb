@@ -11,6 +11,7 @@ module DfeRb
     class Validator
       include ReferenceRules
       include NoIeRules
+      include AdvancePaymentRules
 
       TOLERANCE = BigDecimal("0.01")
       # When IBSCBS becomes mandatory for regime normal (RV UB12-10, NT 2025.002 v1.53), by
@@ -126,6 +127,7 @@ module DfeRb
         check_totals
         check_payment
         check_payment_links
+        check_advance_payments
         check_billing
         check_ibs_cbs
         check_issuer_without_ie

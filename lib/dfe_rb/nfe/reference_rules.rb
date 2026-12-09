@@ -141,7 +141,6 @@ module DfeRb
         end
       end
 
-      # [item number, referenced key, referenced item] of each document the items reference.
       def item_references
         Array(@inf["det"]).each_with_index.flat_map do |item, index|
           referenced_dfes(item).filter_map do |group|
