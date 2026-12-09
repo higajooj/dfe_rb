@@ -286,10 +286,10 @@ module DfeRb
         end
         return if CONSUMER_REFERENCE_DEBIT_NOTES.include?(@ide["tpNFDebito"].to_s)
 
-        Array(@inf["det"]).each_with_index do |item, index|
-          model = CONSUMER_MODELS[model_of(item.dig("DFeReferenciado", "chaveAcesso"))] or next
+        item_references.each do |number, key, _|
+          model = CONSUMER_MODELS[model_of(key)] or next
 
-          add "det[#{index + 1}]/DFeReferenciado/chaveAcesso: an exit note's item can't reference #{model}, unless the " \
+          add "det[#{number}]/DFeReferenciado/chaveAcesso: an exit note's item can't reference #{model}, unless the " \
             "note complements or returns it (finNFe 2 or 4) (RV VC02-40, rej. 679)"
         end
       end
@@ -581,7 +581,7 @@ module DfeRb
       # its note (VC02-14).
       def references_before_2016?(item)
         keys = [@ide["NFref"]].flatten.compact.map { |reference| reference.is_a?(Hash) ? reference["refNFe"].to_s : "" }
-        keys << item.dig("DFeReferenciado", "chaveAcesso").to_s
+        keys += referenced_dfes(item).map { |group| group["chaveAcesso"].to_s }
         keys.any? { |key| key.match?(/\A\d{4}/) && key[2, 2].to_i < 16 }
       end
 
