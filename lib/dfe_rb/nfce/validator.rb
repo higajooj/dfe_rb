@@ -79,7 +79,6 @@ module DfeRb
       BARRED_NFCE = [
         [%w[ide dPrevEntrega], 1153, "a delivery forecast"],
         [%w[ide gCompraGov], 1006, "the government purchase group"],
-        [%w[ide gPagAntecipado], 1146, "the NF-e of an advance payment"],
         [%w[ide cIndOp], 1099, "the indicator of where the supply takes place"],
         [%w[dest ISUF], 730, "a SUFRAMA registration"],
         [%w[exporta], 814, "the foreign trade group"]

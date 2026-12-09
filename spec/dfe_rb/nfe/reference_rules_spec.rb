@@ -140,6 +140,16 @@ RSpec.describe DfeRb::Nfe::ReferenceRules do
       ])
     end
 
+    it "reads every DFeReferenciado of an item, which v1.60 repeats up to 99 times" do
+      several = {"DFeReferenciado" => [{"chaveAcesso" => key_2026}, {"chaveAcesso" => key_2026_b}]}
+
+      expect(issues_of(items: [several], ide: {"finNFe" => "6", "tpNFDebito" => "07"})).to eq([])
+      expect(issues_of(items: [several], ide: {"finNFe" => "6", "tpNFDebito" => "04"})).to eq([
+        "det[1]/DFeReferenciado/chaveAcesso: the items of this note reference more than one document, " \
+        "#{key_2026} and #{key_2026_b} (RV VC02-30, rej. 1130)"
+      ])
+    end
+
     it "leaves the issuer of a Nota Fiscal Avulsa, whose key carries SEFAZ's CNPJ, to SEFAZ" do
       nfa = "35260999999999000199558900000000011000000013"
 
@@ -238,7 +248,7 @@ RSpec.describe DfeRb::Nfe::ReferenceRules do
       end
 
       expect(note.resolved["det"].map { |item| item["DFeReferenciado"] }).to eq([
-        {"chaveAcesso" => key_2026, "nItem" => 3}, {"chaveAcesso" => key_2026}
+        [{"chaveAcesso" => key_2026, "nItem" => 3}], [{"chaveAcesso" => key_2026}]
       ])
       expect(note.issues).to eq([])
       expect(note.to_xml).to include("<DFeReferenciado><chaveAcesso>#{key_2026}</chaveAcesso><nItem>3</nItem></DFeReferenciado>")

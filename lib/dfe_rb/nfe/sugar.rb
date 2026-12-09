@@ -269,6 +269,17 @@ module DfeRb
         nil
       end
 
+      # `advance_payment_notes debit_note_key, ...` names on the item the debit notes of an
+      # advance payment (tpNFDebito 06) it settles: <gPagAntecipado>, one <gRefNFe> per key.
+      register("det", "advance_payment_notes") do |_scope, data, args, _kwargs, _block|
+        keys = args.flatten.compact
+        unless keys.empty?
+          references = ((data["gPagAntecipado"] ||= {})["gRefNFe"] ||= [])
+          keys.each { |key| references << {"refNFe" => key.to_s} }
+        end
+        nil
+      end
+
       # `authorized_downloader "12345678000195"` appends <autXML>.
       register("infNFe", "authorized_downloader") do |_scope, data, args, _kwargs, _block|
         Array(args.first).each do |value|

@@ -141,15 +141,22 @@ module DfeRb
         end
       end
 
-      # [item number, referenced key, referenced item] of each item that references one.
       def item_references
-        Array(@inf["det"]).each_with_index.filter_map do |item, index|
-          group = item["DFeReferenciado"] or next
-          key = group["chaveAcesso"].to_s
-          next if key.length != 44
+        Array(@inf["det"]).each_with_index.flat_map do |item, index|
+          referenced_dfes(item).filter_map do |group|
+            key = group["chaveAcesso"].to_s
+            next if key.length != 44
 
-          [index + 1, key, group["nItem"]&.to_s]
+            [index + 1, key, group["nItem"]&.to_s]
+          end
         end
+      end
+
+      # An item's DFeReferenciado groups: one, or up to 99 on a debit note of a loss in stock
+      # (NT 2025.002 v1.60, VC01).
+      def referenced_dfes(item)
+        groups = item["DFeReferenciado"]
+        groups.is_a?(Array) ? groups : [groups].compact
       end
 
       # The year of every note a return or a complement references, from the AAMM of its key,

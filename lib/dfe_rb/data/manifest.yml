@@ -212,13 +212,15 @@ documents:
     status: implemented
     dfe: [nfe, nfce, ibs_cbs, events]
     version: "1.53"
+    current: "1.60"
     published: "2026-10-30"
     production: "2026-11-16"
-    implemented_in: [lib/dfe_rb/nfe/validator.rb, lib/dfe_rb/nfe/reference_rules.rb, lib/dfe_rb/nfe/calculator.rb, lib/dfe_rb/nfe/totals.rb, lib/dfe_rb/nfe/rates.rb, lib/dfe_rb/nfce/validator.rb]
+    implemented_in: [lib/dfe_rb/nfe/validator.rb, lib/dfe_rb/nfe/reference_rules.rb, lib/dfe_rb/nfe/advance_payment_rules.rb, lib/dfe_rb/nfe/calculator.rb, lib/dfe_rb/nfe/totals.rb, lib/dfe_rb/nfe/rates.rb, lib/dfe_rb/nfce/validator.rb]
     source: Portal Nacional da NF-e, Notas Técnicas
     sha256: d62445d7429806b0403b44818e252fea16107794319a029ac7025017e5f4e34c
     attachments:
       - {file: NT_2025.002_v1.51_RTC.pdf, sha256: a4aaaa181522b43cd90b502f8ccb9e4bdabea30fed838e2d0790be5ba77254a4}
+      - {file: NT_2025.002_v1.60_RTC_NF-e_IBS_CBS_IS_261127.pdf, sha256: b69b3f471ca3c9b9ade0a2c7d3201c7757e5b1771c9dca38a3eedf0912179df1}
     note: >-
       The rules were read at v1.51 and checked against v1.53 (SHA-256 above, read in full
       for UB12-10, B25-40 and the VC and 3BA02 groups). v1.52 and v1.53 changed UB12-10,
@@ -231,7 +233,23 @@ documents:
       referenced note's direction) and VC03-20 (nItem; "implementação futura", with no
       exception yet for the return whose nItem v1.53 made optional). UB12-10 still has no
       production date ("implementação futura").
-    issue: https://github.com/higajooj/dfe_rb/issues/16
+      v1.60 (published 04/12/2026; schema in production 14/12/2026, rules on 22/03/2027 and
+      26/04/2027, homologação a month earlier) is followed for the notes of an advance payment
+      (Ajuste SINIEF 49/25): the group moves from the header (BC01) to the item (VD01,
+      gRefNFe/refNFe 1 to 99), with the layout of PL_010i_v1.02. Checked here
+      (AdvancePaymentRules): VD01-20, VD03-05, VD03-10, VD03-20 and VD03-30 (rej. 1338 to
+      1342, from 22/03/2027), BC01-10 (1290, the header group refused, from 26/04/2027) and,
+      on an NFC-e, VD01-10 (1146, the item group, from 22/03/2027) and 11BC01-10 (1146, the
+      header group, until BC01-10 takes over). Left to SEFAZ: 11VD03-10 (1147, the note exists and isn't cancelled)
+      and 11VD03-20 (1143, it is a debit note of type 06; "implementação futura"). B09-20 now
+      exempts tpNFCredito 01 and tpNFDebito 04 and 06 from the state's limit on a late dhEmi;
+      the limit is the state's ("a critério da UF") and the gem checks no late dhEmi on an NF-e,
+      so nothing changes. The CT-e's gPagAntecipado (Cte::Validator, G103) is the CT-e's own
+      and stays in its ide. The rest of v1.60, read but not followed yet, is issue 37: the rules
+      the gem checks that change on 14/12/2026 (VC02-40's rej. 1193 becomes VC02-60, from
+      22/03/2027; B25-80, I08-144, UB18-10, UB37-10, UB56-10, VC02-30, YA03-10), the new
+      fields' rules and the stages of 2027.
+    issue: https://github.com/higajooj/dfe_rb/issues/37
   - id: nt-2026.001
     document: NT 2026.001, Programa de Aquisição de Alimentos (PAA) na NF-e
     kind: nt
@@ -566,6 +584,25 @@ documents:
     sha256: cf1ecb48d9c1baf9c541d5cf5edee4e44a7b88abdeb3c9d877af5519ae58b1da
 
   # ---------------------------------------------------------------- schema packages
+  - id: pl-010i-v1.02
+    document: Pacote de schemas PL_010i_v1.02 (NF-e e NFC-e 4.00, NT 2025.002 v1.60 e NT 2026.011 v1.00)
+    kind: schema
+    status: implemented
+    dfe: [nfe, nfce, ibs_cbs]
+    version: "1.02"
+    published: "2026-12-07"
+    production: "2026-12-14"
+    implemented_in: [lib/dfe_rb/nfe/schema.rb, lib/dfe_rb/nfe/schemas.rb, lib/dfe_rb/nfe/advance_payment_rules.rb]
+    schemas: [lib/dfe_rb/xml/schemas/nfe_4.00]
+    source: Portal Nacional da NF-e, Esquemas XML
+    sha256: 47816c411efac8b585e98d2f7526e9ccf30c96aa4824599f3684270adaf5f25b
+    note: >-
+      The NFe folder replaces PL_010h_v1.03's (leiauteNFe_v4.00.xsd and DFeTiposBasicos_v1.00.xsd; the other three are
+      unchanged). Adds det/gPagAntecipado/gRefNFe/refNFe (VD01 to VD03), keeping ide/gPagAntecipado until RV BC01-10
+      refuses it, DFeReferenciado repeated up to 99 times with indRefPerda, tpNFDebito 09 and the fields of v1.60's
+      version table, among them gTransfCred/competApur, which is required. The package's Evento folder (NT 2026.011
+      v1.00, the events v1.60 took out of NT 2025.002; in homologação until 11/01/2027) isn't bundled: events stay on
+      Evento_PL_010h_v1.03 and event_1.00. Homologação from 07/12/2026 (the Portal's aviso of that day).
   - id: pl-010h-v1.03
     document: Pacote de schemas PL_010h_v1.03 (NF-e e NFC-e 4.00, eventos 110300 e 412140)
     kind: schema
@@ -575,11 +612,11 @@ documents:
     published: "2026-11-13"
     production: "2026-12-14"
     implemented_in: [lib/dfe_rb/nfe/schema.rb, lib/dfe_rb/nfe/schemas.rb]
-    schemas: [lib/dfe_rb/xml/schemas/nfe_4.00, lib/dfe_rb/xml/schemas/Evento_PL_010h_v1.03]
+    schemas: [lib/dfe_rb/xml/schemas/Evento_PL_010h_v1.03]
     source: Portal Nacional da NF-e, Esquemas XML
     sha256: bcbf6b277f79a6983d69016dfe0430f09b8a191997a4706a24938acddc18dc81
     note: >-
-      Replaces PL_010f_v1.04 and the NF-e folder of PL_010g_v1.03 (26/10/2026), which carried no tpRegimeIBSCBS, cAtivSN,
+      Its NFe folder was replaced by PL_010i_v1.02's (14/12/2026). Replaced PL_010f_v1.04 and the NF-e folder of PL_010g_v1.03 (26/10/2026), which carried no tpRegimeIBSCBS, cAtivSN,
       gTribSN or event 412140. Adds tpRegimeIBSCBS (NT 2026.005), cAtivSN and gTribSN/gIBSSN/gCBSSN (NT 2026.005),
       vUnComLiq, vProdLiq and vProdLiqTot (NT 2026.008), ICMSPrevistoPagtoAntecip, gPgtoVinc (NT 2026.006) and the
       events 110300 and 412140 (folder Evento_PL_010h_v1.03, unchanged from the package). TTribNFCe no longer admits
@@ -1023,6 +1060,9 @@ awaiting:
   - what: The date of RV VC02-20 (rej. 1072, the same key and item referenced twice; "implementação futura", for both environments)
     affects: ReferenceRules::DUPLICATE_ITEM_REFERENCE_SINCE
     source: NT 2025.002 v1.53, VC02-20 Observação 2 (issue 16)
+  - what: RV 11VD03-20 (rej. 1143, a note named in det/gPagAntecipado must be a debit note of type 06; "implementação futura") and 11VD03-10 (1147, it exists and isn't cancelled). Both need the referenced note, which only SEFAZ has
+    affects: AdvancePaymentRules
+    source: NT 2025.002 v1.60, group 11 (issue 36)
   - what: RV VC03-20 (rej. 1048, nItem of DFeReferenciado required; "implementação futura") and the exception for a return, whose nItem v1.53 made optional
     affects: ReferenceRules
     source: NT 2025.002 v1.53, VC03-20 and the version table (issue 16)

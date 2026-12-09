@@ -19,7 +19,7 @@ Ruby client for the Brazilian SEFAZ DF-e web services, with an A1 certificate.
 Not covered yet: the NFC-e's EPEC (NT 2014.003) and QR code version 2 (with CSC), paper contingency of the NF-e (FS-IA, FS-DA), CT-e OS (modelo 67), CT-e Simplificado and GTV-e (modelo 64), the DACTE, DAMDFE and DANFSe, municipal NFS-e systems outside the Sistema Nacional, and the MDF-e's ANTT payment events.
 
 ```ruby
-gem "dfe_rb", github: "higajooj/dfe_rb", tag: "v0.25.0"
+gem "dfe_rb", github: "higajooj/dfe_rb", tag: "v0.26.0"
 ```
 
 Ruby 3.3+. Official terms are kept where there is no good translation (*homologação*, *chave de acesso*, *inutilização*, *protocolo*); the field names below are English, and every field is also reachable by its official tag name.
@@ -228,6 +228,29 @@ end
 An NF-e of a debit note of type 06 (`debit_note_type "06"`) or of `tpOperGov` 4 carries, on each item, the ICMS expected at the supply: `i.icms forecast_amount: "12.00"` (`ICMS/ICMSPrevistoPagtoAntecip/vICMSPrevisto`, NB01; `"0.00"` where none falls). No other note carries it, an NFC-e least of all (NB01-10, NB01-20, rej. 1280), and its absence is flagged from 01/03/2027 in production and 01/02/2027 in homologação (NB01-30, rej. 1281). B25-80 (rej. 1001) bars ICMS, ISSQN, IPI, II, PIS, COFINS, ICMSUFDest and `impostoDevol` from a debit or credit note and from the receipt of a payment (`tpOperGov` 2); a debit note of type 06 may carry the IPI, the NB01 group and, in 2026, PIS and COFINS, and the credit notes 03, 04 and 06 and the debit note 07 are spared.
 
 **What `vProd` carries from 2027.** NT 2026.008 v1.01 contradicts itself. Its introduction says `vProd` leaves IBS, CBS and IS out, and `vItem` has every tax. The field table (I11: "a partir de 2027, os valores de IBS, CBS e IS compõem o Valor Total Bruto, exceto nas notas de importação") and the rules VB01-10 and VB01-20 ("(+) vProd (contém vIBS, vCBS e vIS)") say `vProd` contains them, and no later NT settles it. The gem follows the table and the rules: `vProd` is the gross value you give, and it never builds it from the taxes. `vItem` is the sum the rules list, which still names "(+) vIBS (+) vCBS (+) vIS" and spares 2025 and 2026 (exceção 1), so that is what the gem fills and checks; it skips the check on an import (CFOP 3xxx, exceção 2). The reading lives in `Totals::VITEM_ADDS_IBS_CBS_IS` and `Totals::IBS_CBS_IN_TOTAL_SINCE`, for a later NT to change. SEFAZ doesn't enforce VB01-10 and VB01-20 yet ("implementação futura"). UB16-10 (rej. 1104, the IBS/CBS base) is gone from the NT, so the base the gem fills when you give none is a default, no longer a rule.
+
+### Delivering what was paid in advance (NT 2025.002 v1.60)
+
+From 01/01/2027 a sale for future delivery paid in advance is billed on a debit note of type 06 (Ajuste SINIEF 49/25). Each remittance then names that note on the items it delivers, with `i.advance_payment_notes` (`det/gPagAntecipado/gRefNFe/refNFe`, up to 99 keys). This works on SEFAZ's schema from 14/12/2026:
+
+```ruby
+nfe.item do |i|
+  i.cfop "6117"
+  i.advance_payment_notes debit_note_key   # one key, several, or an array; each call adds to the list
+end
+```
+
+The header group (`ide/gPagAntecipado`) is still in the schema, but NT 2025.002 v1.60 replaces it. The validator checks the item group from 22/03/2027 in production (22/02/2027 in homologação). It refuses:
+
+- the same key twice on one item (VD03-05, rej. 1339);
+- a key SEFAZ can't read: its check digit, state, year and month (none before 2006 or after the remittance's own), issuer, or a number or emission type of zero (VD03-10, 1340);
+- a key that isn't an NF-e's, model 55 (VD03-20, 1341);
+- the remittance's own key (VD03-30, 1342);
+- the group on the items and in the header at once (VD01-20, 1338).
+
+The header group itself is refused from 26/04/2027 in production (29/03/2027 in homologação) (BC01-10, 1290). An NFC-e carries neither group. The header group is refused until then with 1146 (11BC01-10), and the item group from the item rules' dates (VD01-10, 1146). SEFAZ checks that each note exists, isn't cancelled and is a debit note of type 06 (11VD03-10 and 11VD03-20, rej. 1147 and 1143).
+
+From the same layout, an item's `DFeReferenciado` is a list in `resolved`, since a debit note of a loss in stock may reference up to 99 documents. `i.referenced_dfe` adds one more.
 
 ### 2027
 
