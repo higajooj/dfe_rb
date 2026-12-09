@@ -79,7 +79,6 @@ module DfeRb
       BARRED_NFCE = [
         [%w[ide dPrevEntrega], 1153, "a delivery forecast"],
         [%w[ide gCompraGov], 1006, "the government purchase group"],
-        [%w[ide gPagAntecipado], 1146, "the notes of an advance payment"],
         [%w[ide cIndOp], 1099, "the indicator of where the supply takes place"],
         [%w[dest ISUF], 730, "a SUFRAMA registration"],
         [%w[exporta], 814, "the foreign trade group"]
@@ -100,7 +99,6 @@ module DfeRb
       ].freeze
 
       BARRED_NFCE_ITEM = [
-        [%w[gPagAntecipado], 1146, "the notes of an advance payment"],
         [%w[prod tpCredPresIBSZFM], 1165, "the ZFM IBS sub-assessment class"],
         [%w[imposto IBSCBS gCredPresOper], 1049, "the operation's presumed credit"],
         [%w[imposto IBSCBS gCredPresIBSZFM], 1138, "the ZFM presumed credit"],

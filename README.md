@@ -19,7 +19,7 @@ Ruby client for the Brazilian SEFAZ DF-e web services, with an A1 certificate.
 Not covered yet: the NFC-e's EPEC (NT 2014.003) and QR code version 2 (with CSC), paper contingency of the NF-e (FS-IA, FS-DA), CT-e OS (modelo 67), CT-e Simplificado and GTV-e (modelo 64), the DACTE, DAMDFE and DANFSe, municipal NFS-e systems outside the Sistema Nacional, and the MDF-e's ANTT payment events.
 
 ```ruby
-gem "dfe_rb", github: "higajooj/dfe_rb", tag: "v0.25.0"
+gem "dfe_rb", github: "higajooj/dfe_rb", tag: "v0.26.0"
 ```
 
 Ruby 3.3+. Official terms are kept where there is no good translation (*homologação*, *chave de acesso*, *inutilização*, *protocolo*); the field names below are English, and every field is also reachable by its official tag name.
@@ -243,12 +243,12 @@ end
 The header group (`ide/gPagAntecipado`) is still in the schema, but NT 2025.002 v1.60 replaces it. The validator checks the item group from 22/03/2027 in production (22/02/2027 in homologação). It refuses:
 
 - the same key twice on one item (VD03-05, rej. 1339);
-- a key SEFAZ can't read: its check digit, state, year and month (none after the remittance's own) or issuer (VD03-10, 1340);
+- a key SEFAZ can't read: its check digit, state, year and month (none before 2006 or after the remittance's own), issuer, or a number or emission type of zero (VD03-10, 1340);
 - a key that isn't an NF-e's, model 55 (VD03-20, 1341);
 - the remittance's own key (VD03-30, 1342);
 - the group on the items and in the header at once (VD01-20, 1338).
 
-The header group itself is refused from 26/04/2027 in production (29/03/2027 in homologação) (BC01-10, 1290). An NFC-e carries neither group (VD01-10, 1146). SEFAZ checks that each note exists, isn't cancelled and is a debit note of type 06 (11VD03-10 and 11VD03-20, rej. 1147 and 1143).
+The header group itself is refused from 26/04/2027 in production (29/03/2027 in homologação) (BC01-10, 1290). An NFC-e carries neither group. The header group is refused until then with 1146 (11BC01-10), and the item group from the item rules' dates (VD01-10, 1146). SEFAZ checks that each note exists, isn't cancelled and is a debit note of type 06 (11VD03-10 and 11VD03-20, rej. 1147 and 1143).
 
 From the same layout, an item's `DFeReferenciado` is a list in `resolved`, since a debit note of a loss in stock may reference up to 99 documents. `i.referenced_dfe` adds one more.
 

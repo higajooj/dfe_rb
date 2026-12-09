@@ -14,7 +14,7 @@ RSpec.describe DfeRb::Nfe::AdvancePaymentRules do
     tree = {"ide" => {"mod" => "55", "tpNF" => "1", "finNFe" => "1", "tpAmb" => "1", "dhEmi" => "2027-03-22T09:00:00-03:00"}.merge(ide),
             "det" => items.map { |item| {"prod" => {"CFOP" => "5117"}}.merge(item) }}
     tree["@Id"] = id if id
-    DfeRb::Nfe::Validator.new(tree).issues.grep(/rej\. (1290|1338|1339|1340|1341|1342)\)/)
+    DfeRb::Nfe::Validator.new(tree).issues.grep(/rej\. (1146|1290|1338|1339|1340|1341|1342)\)/)
   end
 
   describe "on the items (VD01-20, VD03-05 to VD03-30)" do
@@ -33,12 +33,18 @@ RSpec.describe DfeRb::Nfe::AdvancePaymentRules do
       unknown_state = "99#{key[2, 41]}".then { |body| body + DfeRb::AccessKey.check_digit(body) }
       later = key(issued_at: Time.new(2027, 4, 1))
       bad_issuer = key(tax_id: "11444777000162")
+      year_2000 = key(issued_at: Time.new(2000, 1, 1))
+      number_zero = key(number: 0)
 
       expect(issues_of(items: [advance(wrong_digit, unknown_state, later, bad_issuer)])).to eq([
         "det[1]/gPagAntecipado/gRefNFe[1]/refNFe: #{wrong_digit} is not a valid access key (format or check digit) (RV VD03-10, rej. 1340)",
         "det[1]/gPagAntecipado/gRefNFe[2]/refNFe: #{unknown_state} has an unknown state, 99 (RV VD03-10, rej. 1340)",
         "det[1]/gPagAntecipado/gRefNFe[3]/refNFe: #{later} has an impossible year and month, 2704 (RV VD03-10, rej. 1340)",
         "det[1]/gPagAntecipado/gRefNFe[4]/refNFe: #{bad_issuer} has an invalid issuer, 11444777000162 (RV VD03-10, rej. 1340)"
+      ])
+      expect(issues_of(items: [advance(year_2000, number_zero)])).to eq([
+        "det[1]/gPagAntecipado/gRefNFe[1]/refNFe: #{year_2000} has an impossible year and month, 0001 (RV VD03-10, rej. 1340)",
+        "det[1]/gPagAntecipado/gRefNFe[2]/refNFe: #{number_zero} has invoice number zero (RV VD03-10, rej. 1340)"
       ])
     end
 
@@ -143,13 +149,41 @@ RSpec.describe DfeRb::Nfe::AdvancePaymentRules do
 
       expect(invoice.resolved["det"].first.dig("gPagAntecipado", "gRefNFe").size).to eq(2)
     end
+
+    it "writes no group for an empty list" do
+      invoice = remittance { |i| i.advance_payment_notes [] }
+
+      expect(invoice.resolved["det"].first).not_to have_key("gPagAntecipado")
+      expect(DfeRb::Nfe::Schemas.nfe_issues(invoice.to_xml)).to eq([])
+    end
   end
 
-  describe "on an NFC-e (VD01-10, rej. 1146)" do
-    it "refuses the notes on an item, as it does in the header" do
-      invoice = nfce_invoice(item: {advance_payment_notes: [debit_note]})
+  describe "on an NFC-e" do
+    let(:nfce) { {"mod" => "65"} }
 
-      expect(invoice.issues).to include("det[1]/gPagAntecipado: an NFC-e can't carry the notes of an advance payment (rej. 1146)")
+    it "refuses the notes on an item from 22/03/2027 in production and 22/02/2027 in homologação (VD01-10, rej. 1146)" do
+      message = "det[1]/gPagAntecipado: an NFC-e can't carry the notes of an advance payment (RV VD01-10, rej. 1146)"
+
+      expect(issues_of(items: [advance(debit_note)], ide: nfce)).to eq([message])
+      expect(issues_of(items: [advance(debit_note)], ide: nfce.merge("dhEmi" => "2027-03-21T23:59:00-03:00"))).to eq([])
+      expect(issues_of(items: [advance(debit_note)], ide: nfce.merge("tpAmb" => "2", "dhEmi" => "2027-02-22T00:00:00-03:00"))).to eq([message])
+    end
+
+    it "refuses them in the header with 1146 (11BC01-10), then with 1290 (BC01-10)" do
+      header = nfce.merge("gPagAntecipado" => {"refNFe" => [debit_note]})
+
+      expect(issues_of(ide: header.merge("dhEmi" => "2026-12-14T10:00:00-03:00"))).to eq([
+        "ide/gPagAntecipado: an NFC-e can't carry the notes of an advance payment (RV 11BC01-10, rej. 1146)"
+      ])
+      expect(issues_of(ide: header.merge("dhEmi" => "2027-04-26T00:00:00-03:00"))).to eq([
+        "ide/gPagAntecipado: the header no longer names the notes of an advance payment; an NFC-e names none (RV BC01-10, rej. 1290)"
+      ])
+    end
+
+    it "is checked through the NFC-e builder" do
+      invoice = nfce_invoice(item: {advance_payment_notes: [debit_note]}) { |nfce| nfce.issued_at "2027-03-22T10:00:00-04:00" }
+
+      expect(invoice.issues).to include(a_string_matching(/VD01-10, rej\. 1146/))
     end
   end
 end

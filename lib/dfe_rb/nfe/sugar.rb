@@ -272,8 +272,11 @@ module DfeRb
       # `advance_payment_notes debit_note_key, ...` names on the item the debit notes of an
       # advance payment (tpNFDebito 06) it settles: <gPagAntecipado>, one <gRefNFe> per key.
       register("det", "advance_payment_notes") do |_scope, data, args, _kwargs, _block|
-        references = ((data["gPagAntecipado"] ||= {})["gRefNFe"] ||= [])
-        args.flatten.each { |key| references << {"refNFe" => key.to_s} }
+        keys = args.flatten.compact
+        unless keys.empty?
+          references = ((data["gPagAntecipado"] ||= {})["gRefNFe"] ||= [])
+          keys.each { |key| references << {"refNFe" => key.to_s} }
+        end
         nil
       end
 

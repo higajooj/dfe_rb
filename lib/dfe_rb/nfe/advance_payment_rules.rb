@@ -4,7 +4,8 @@ module DfeRb
     # 49/25, NT 2025.002 v1.60): on its items (det/gPagAntecipado/gRefNFe/refNFe, the group
     # VD), no longer in the header (ide/gPagAntecipado, the group BC). Whether each note
     # exists, is cancelled or is a debit note of type 06 (11VD03-10 and 11VD03-20, rej. 1147
-    # and 1143) stays with SEFAZ.
+    # and 1143) stays with SEFAZ. An NFC-e carries the group nowhere: 11BC01-10 refuses it in
+    # the header until BC01-10 takes over, and VD01-10 on the item (both rej. 1146).
     module AdvancePaymentRules
       # VD01-20 and VD03-05 to VD03-30 (rej. 1338 to 1342), by tpAmb: 22/02/2027 in
       # homologação and 22/03/2027 in production.
@@ -13,16 +14,17 @@ module DfeRb
       # 26/04/2027 in production.
       HEADER_ADVANCE_PAYMENT_BARRED_SINCE = {"2" => Time.new(2027, 3, 29, 0, 0, 0, "-03:00"), "1" => Time.new(2027, 4, 26, 0, 0, 0, "-03:00")}.freeze
       ADVANCE_PAYMENT_MODEL = 55
+      FIRST_NFE_YEAR = 2006
 
       private
 
       def check_advance_payments
-        return if nfce?
-
         header = @ide["gPagAntecipado"]
         if header && in_force?(HEADER_ADVANCE_PAYMENT_BARRED_SINCE)
-          add "ide/gPagAntecipado: the header no longer names the notes of an advance payment; name them on the items " \
-            "(i.advance_payment_notes) (RV BC01-10, rej. 1290)"
+          add "ide/gPagAntecipado: the header no longer names the notes of an advance payment; " \
+            "#{nfce? ? "an NFC-e names none" : "name them on the items (i.advance_payment_notes)"} (RV BC01-10, rej. 1290)"
+        elsif header && nfce?
+          add "ide/gPagAntecipado: an NFC-e can't carry the notes of an advance payment (RV 11BC01-10, rej. 1146)"
         end
         return unless in_force?(ITEM_ADVANCE_PAYMENT_RULES_SINCE)
 
@@ -30,6 +32,10 @@ module DfeRb
           group = item["gPagAntecipado"] or next
 
           where = "det[#{index + 1}]/gPagAntecipado"
+          if nfce?
+            add "#{where}: an NFC-e can't carry the notes of an advance payment (RV VD01-10, rej. 1146)"
+            next
+          end
           if header
             add "#{where}: the note names the notes of an advance payment in the header (ide/gPagAntecipado) and on its " \
               "items; name them on the items only (RV VD01-20, rej. 1338)"
@@ -62,9 +68,11 @@ module DfeRb
         parsed = DfeRb::AccessKey.parse(key)
         return "has an unknown state, #{parsed.state_code}" if parsed.state.nil?
 
-        month = parsed.year_month[2, 2].to_i
+        year, month = 2000 + parsed.year_month[0, 2].to_i, parsed.year_month[2, 2].to_i
         later = issued_at && parsed.year_month > issued_at.strftime("%y%m")
-        return "has an impossible year and month, #{parsed.year_month}" if !(1..12).cover?(month) || later
+        return "has an impossible year and month, #{parsed.year_month}" if year < FIRST_NFE_YEAR || !(1..12).cover?(month) || later
+        return "has invoice number zero" if parsed.number.zero?
+        return "has emission type zero" if parsed.emission_type.zero?
 
         person = parsed.tax_id.start_with?("000") && TaxId.valid_cpf?(parsed.tax_id[3..])
         "has an invalid issuer, #{parsed.tax_id}" unless person || TaxId.valid_cnpj?(parsed.tax_id)
