@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.26.1
+
+- NF-e distribution now recognizes a `distNSU` consumption block (656) when SEFAZ sends a positive `ultNSU` and a zero `maxNSU`. The result keeps both NSUs and the original XML, and advises waiting one hour from receipt. Resume from the last successful batch to avoid skipping documents.
+
 ## 0.26.0
 
 - **The notes of an advance payment go on the item** (NT 2025.002 v1.60, Ajuste SINIEF 49/25). From 01/01/2027, a sale for future delivery paid in advance is billed on a debit note of type 06, and each remittance names that note on the items it delivers. Use `i.advance_payment_notes debit_note_key, ...` (`det/gPagAntecipado/gRefNFe/refNFe`, up to 99 keys; each call adds to the list). This works on SEFAZ's schema from 14/12/2026. The validator follows the NT's dates:

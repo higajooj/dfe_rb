@@ -82,6 +82,11 @@ RSpec.describe DfeRb::Mdfe::Distribution::Client do
     expect { client.distribute! }.to raise_error(DfeRb::Mdfe::ConsumptionBlocked)
   end
 
+  it "rejects inverted NSU bounds even with a zero maximum on a block" do
+    transport.answer(:distribution, response([], code: 678, last: "13", max: "0"))
+    expect { client.distribute }.to raise_error(DfeRb::Distribution::InvalidResponse, /exceeds maxNSU/)
+  end
+
   it "raises on a rejection only when asked to" do
     transport.answer(:distribution, response([], code: 491, last: nil, max: nil))
 

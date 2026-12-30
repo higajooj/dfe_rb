@@ -81,6 +81,7 @@ RSpec.describe DfeRb::Cte::Distribution::Client do
     proc_xml = DfeRb::Cte::Proc.cte(signed.xml, prot_cte(signed.key, digest: signed.digest_value))
 
     [
+      ret_dist(code: 656, last_nsu: "000000000000013", max_nsu: "000000000000000"),
       ret_dist(docs: [[nil, "procCTe_v4.00.xsd", proc_xml]]),
       ret_dist(docs: [["000000000000000", "procCTe_v4.00.xsd", proc_xml]]),
       ret_dist(docs: [["000000000000001", "procCTe_v4.00.xsd", proc_xml], ["000000000000001", "procCTe_v4.00.xsd", proc_xml]], last_nsu: "000000000000002", max_nsu: "000000000000002"),
