@@ -154,7 +154,7 @@ module DfeRb
         raise ArgumentError, "response environment differs" unless declared == environment
         last_nsu = optional_nsu(root, "ultNSU")
         max_nsu = optional_nsu(root, "maxNSU")
-        raise ArgumentError, "ultNSU #{last_nsu} exceeds maxNSU #{max_nsu}" if last_nsu && max_nsu && last_nsu > max_nsu
+        check_cursor_order(query, code, last_nsu, max_nsu)
         zips = root.xpath("doc:loteDistDFeInt/doc:docZip", @reader.namespaces)
         raise ArgumentError, "distribution returned more than 50 documents" if zips.size > 50
         raise ArgumentError, "138 without documents" if code == 138 && zips.empty?
@@ -173,6 +173,10 @@ module DfeRb
       end
 
       private
+
+      def check_cursor_order(query, code, last_nsu, max_nsu)
+        raise ArgumentError, "ultNSU #{last_nsu} exceeds maxNSU #{max_nsu}" if last_nsu && max_nsu && last_nsu > max_nsu
+      end
 
       def responded_at(root) = @reader.time(root, "dhResp", required: true, offset: @reader.response_offset)
 

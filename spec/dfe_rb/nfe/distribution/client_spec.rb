@@ -164,6 +164,43 @@ RSpec.describe DfeRb::Nfe::Distribution::Client do
     expect { client.distribute! }.to raise_error(DfeRb::Nfe::ConsumptionBlocked) { |e| expect(e.result).to be_blocked }
   end
 
+  it "keeps the NSUs of a distNSU block even when SEFAZ sends zero as the maximum" do
+    xml = distribution_response([], code: 656, last: "000000000000013", max: "000000000000000")
+    transport.answer(:distribution, xml)
+
+    result = client.distribute(after: 10)
+    expect(result).to have_attributes(status: :blocked, code: 656, message: "Resposta SEFAZ", documents: [],
+      last_nsu: "000000000000013", max_nsu: "000000000000000", retry_at: now + 3600, response_xml: xml)
+    expect { client.distribute!(after: 10) }.to raise_error(DfeRb::Nfe::ConsumptionBlocked) { |error| expect(error.result).to eq(result) }
+  end
+
+  it "accepts an ordered maximum on a block, but rejects any other inverted bounds" do
+    transport.answer(:distribution, distribution_response([], code: 656))
+    expect(client.distribute).to be_blocked
+
+    [distribution_response([], code: 137, max: "0"),
+      distribution_response([[summary, "resNFe_v1.01.xsd"]], max: "0"),
+      distribution_response([], code: 589, max: "0"),
+      distribution_response([], code: 656, max: "9")].each do |xml|
+      transport.replace(:distribution, xml)
+      expect { client.distribute }.to raise_error(DfeRb::Distribution::InvalidResponse, /exceeds maxNSU/)
+    end
+
+    transport.replace(:distribution, distribution_response([], code: 656, max: "0"))
+    expect { client.fetch_key(key) }.to raise_error(DfeRb::Distribution::InvalidResponse, /exceeds maxNSU/)
+    expect { client.fetch_nsu(1) }.to raise_error(DfeRb::Distribution::InvalidResponse, /exceeds maxNSU/)
+  end
+
+  it "still checks the environment, fields and absence of documents on a block with zero maximum" do
+    [distribution_response([], code: 656, max: "0", environment: "1"),
+      distribution_response([], code: 656, max: "0", last: "bad"),
+      distribution_response([], code: 656, max: "bad"),
+      distribution_response([[summary, "resNFe_v1.01.xsd"]], code: 656, max: "0")].each do |xml|
+      transport.replace(:distribution, xml)
+      expect { client.distribute }.to raise_error(DfeRb::Distribution::InvalidResponse)
+    end
+  end
+
   {108 => :unavailable, 109 => :unavailable, 280 => :certificate, 286 => :certificate, 593 => :certificate,
    472 => :certificate, 489 => :rejected, 589 => :rejected, 9999 => :rejected}.each do |code, status|
     it "returns ordinary SEFAZ outcome #{code} and raises only through bang methods" do

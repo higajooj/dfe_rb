@@ -19,7 +19,7 @@ Ruby client for the Brazilian SEFAZ DF-e web services, with an A1 certificate.
 Not covered yet: the NFC-e's EPEC (NT 2014.003) and QR code version 2 (with CSC), paper contingency of the NF-e (FS-IA, FS-DA), CT-e OS (modelo 67), CT-e Simplificado and GTV-e (modelo 64), the DACTE, DAMDFE and DANFSe, municipal NFS-e systems outside the Sistema Nacional, and the MDF-e's ANTT payment events.
 
 ```ruby
-gem "dfe_rb", github: "higajooj/dfe_rb", tag: "v0.26.0"
+gem "dfe_rb", github: "higajooj/dfe_rb", tag: "v0.26.1"
 ```
 
 Ruby 3.3+. Official terms are kept where there is no good translation (*homologação*, *chave de acesso*, *inutilização*, *protocolo*); the field names below are English, and every field is also reachable by its official tag name.
@@ -427,7 +427,7 @@ The actual XML root decides the document type. Other valid XML is kept as `Unkno
 
 ### Consumption rules and cursors
 
-The gem makes **one request per call**. It doesn't sleep, paginate, retry, store cursors, enforce in-memory quotas or coordinate processes. Your application must share one ordered `ultNSU` cursor per interested party and environment across every consumer, and keep the `last_nsu` SEFAZ returns rather than deriving it from document NSUs. Document NSUs and response cursors can be absent. Targeted queries never advance your distribution cursor.
+The gem makes **one request per call**. It doesn't sleep, paginate, retry, store cursors, enforce in-memory quotas or coordinate processes. Your application must share one ordered `ultNSU` cursor per interested party and environment across every consumer, and keep the `last_nsu` from the last successful sequential response. A 656 can report an NSU ahead of the documents you have received, even with `max_nsu` set to zero. Document NSUs and response cursors can be absent. Targeted queries never advance your distribution cursor.
 
 After a sequential 137, or a successful batch that reaches `max_nsu`, wait at least one hour. Any 656 also requires a one-hour wait, and another request before the hour is up restarts the block. `retry_at` counts from when the response was received locally. Targeted queries are limited to 20 per hour, so coordinate them across consumers. An empty targeted query doesn't mean sequential distribution is exhausted, so it carries no cooldown advice unless it returns 656.
 

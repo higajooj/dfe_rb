@@ -7,6 +7,14 @@ module DfeRb
         def initialize(xml, max_document_bytes:)
           super(xml, reader: Xml::READER, documents: Documents, max_document_bytes: max_document_bytes)
         end
+
+        private
+
+        def check_cursor_order(query, code, last_nsu, max_nsu)
+          return if query == :dist_nsu && code == 656 && max_nsu == "000000000000000"
+
+          super
+        end
       end
 
       class ManifestationResponse
